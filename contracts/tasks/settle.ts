@@ -23,7 +23,7 @@ task("finalize", "공개 기간이 끝난 경매를 종료한다 (누구나 호�
       } else {
         console.log("  유효 입찰 없음: NFT는 판매자에게 돌아갔습니다");
       }
-      console.log(`  몰수금 (공개하지 않은 입찰의 보증금, 판매자 몫): ${formatEther(r.forfeited)} ETH`);
+      console.log(`  몰수금 (공개하지 않은 입찰의 보증금, 소각되어 아무도 받지 못함): ${formatEther(r.forfeited)} ETH`);
       console.log("  이제 낙찰자와 판매자는 withdraw로 출금할 수 있습니다.");
     }),
   );

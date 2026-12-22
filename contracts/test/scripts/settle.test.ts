@@ -71,7 +71,7 @@ describe("scripts: finalize, withdraw (design.md 12번)", function () {
     await expectNoTransaction(f.seller, () => finalizeAuction(f.auction, f.auctionId), /경매 0번은 이미 종료됐습니다/);
   });
 
-  it("withdraw pays out each ledger: A 5, C 2, seller 7 (design.md 7번)", async function () {
+  it("withdraw pays out each ledger: A 5, C 2, seller 4 (design.md 7번)", async function () {
     const f = await exampleRevealed();
     await time.increaseTo(f.revealEnd);
     await finalizeAuction(f.auction, f.auctionId);
@@ -79,7 +79,7 @@ describe("scripts: finalize, withdraw (design.md 12번)", function () {
     for (const [who, amount] of [
       [f.A, "5"],
       [f.C, "2"],
-      [f.seller, "7"],
+      [f.seller, "4"],
     ] as const) {
       const before = await ethers.provider.getBalance(who.address);
       const tx = withdrawAll(f.auction.connect(who), who);

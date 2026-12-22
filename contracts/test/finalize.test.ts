@@ -1,12 +1,14 @@
 import { expect } from "chai";
 import { ethers } from "hardhat";
-import { loadFixture, time } from "@nomicfoundation/hardhat-network-helpers";
+import { loadFixture, setCode, time } from "@nomicfoundation/hardhat-network-helpers";
 import { Phase, auctionCreatedFixture, placeBid, revealBid } from "./fixtures";
 
 const eth = (v: string) => ethers.parseEther(v);
+/** Where the deposits of bids that were never revealed go (design.md 4번 Q4). Nobody holds its key. */
+const BURN_ADDRESS = "0x000000000000000000000000000000000000dEaD";
 
 describe("BlindAuction: finalize", function () {
-  /** alice wins (3 of 5), bob loses (2 of 2), carol never reveals (4 forfeited). */
+  /** alice wins (3 of 5), bob loses (2 of 2), carol never reveals (4 forfeited → burned). */
   async function revealedFixture() {
     const f = await auctionCreatedFixture();
     const aliceBid = await placeBid(f.auction, f.auctionId, f.alice, eth("3"), eth("5"));
@@ -18,32 +20,34 @@ describe("BlindAuction: finalize", function () {
     return f;
   }
 
-  it("anyone can finalize after revealEnd: NFT to the winner, winner and seller credited", async function () {
+  it("anyone can finalize after revealEnd: NFT to the winner, winner and seller credited, unrevealed deposits burned", async function () {
     const { nft, auction, auctionId, seller, alice, bob, other, revealEnd } = await loadFixture(revealedFixture);
     await time.increaseTo(revealEnd);
 
     // `other` is neither the seller nor a bidder (design.md 4번 Q8).
     const tx = auction.connect(other).finalize(auctionId);
     await expect(tx).to.emit(auction, "AuctionFinalized").withArgs(auctionId, alice.address, eth("3"), eth("4"));
-    // finalize only writes to the ledger; ETH leaves only through withdraw (Pull payment).
-    await expect(tx).to.changeEtherBalances([auction, seller, alice], [0n, 0n, 0n]);
+    // People are only credited on the ledger (Pull payment); the one transfer is the burn of carol's 4 ETH.
+    await expect(tx).to.changeEtherBalances([auction, seller, alice, BURN_ADDRESS], [-eth("4"), 0n, 0n, eth("4")]);
 
     expect(await nft.ownerOf(1n)).to.equal(alice.address);
     expect(await auction.pendingWithdrawals(alice.address)).to.equal(eth("2")); // deposit 5 − price 3
     expect(await auction.pendingWithdrawals(bob.address)).to.equal(eth("2")); // credited at reveal
-    expect(await auction.pendingWithdrawals(seller.address)).to.equal(eth("7")); // price 3 + forfeited 4
+    // The seller gets the price only. A seller who bid from another wallet and did not reveal gets nothing back.
+    expect(await auction.pendingWithdrawals(seller.address)).to.equal(eth("3"));
+    expect(await auction.BURN_ADDRESS()).to.equal(BURN_ADDRESS);
     expect(await auction.phaseOf(auctionId)).to.equal(Phase.Finalized);
     expect((await auction.getAuction(auctionId)).finalized).to.equal(true);
   });
 
-  it("after finalize the ledger holds every deposit exactly", async function () {
+  it("after finalize the ledger holds everything that was not burned, exactly", async function () {
     const { auction, auctionId, seller, alice, bob, carol, revealEnd } = await loadFixture(revealedFixture);
     await time.increaseTo(revealEnd);
     await auction.finalize(auctionId);
 
     let ledger = 0n;
     for (const acc of [seller, alice, bob, carol]) ledger += await auction.pendingWithdrawals(acc.address);
-    expect(ledger).to.equal(eth("11")); // 5 + 2 + 4
+    expect(ledger).to.equal(eth("7")); // deposits 5 + 2 + 4 = 11, minus carol's 4 burned
     expect(ledger).to.equal(await ethers.provider.getBalance(await auction.getAddress()));
   });
 
@@ -64,7 +68,20 @@ describe("BlindAuction: finalize", function () {
 
     await expect(auction.finalize(auctionId)).to.be.revertedWithCustomError(auction, "InvalidPhase");
     expect(await auction.pendingWithdrawals(alice.address)).to.equal(eth("2"));
-    expect(await auction.pendingWithdrawals(seller.address)).to.equal(eth("7"));
+    expect(await auction.pendingWithdrawals(seller.address)).to.equal(eth("3"));
+  });
+
+  it("if the burn transfer fails, finalize reverts with TransferFailed and nothing changes", async function () {
+    const { nft, auction, auctionId, seller, alice, revealEnd } = await loadFixture(revealedFixture);
+    await time.increaseTo(revealEnd);
+    // Put code at the burn address that rejects ETH (PUSH1 0, PUSH1 0, REVERT). Only possible on a test chain.
+    await setCode(BURN_ADDRESS, "0x60006000fd");
+
+    await expect(auction.finalize(auctionId)).to.be.revertedWithCustomError(auction, "TransferFailed");
+    expect(await auction.phaseOf(auctionId)).to.equal(Phase.AwaitingFinalize);
+    expect(await auction.pendingWithdrawals(seller.address)).to.equal(0n);
+    expect(await auction.pendingWithdrawals(alice.address)).to.equal(0n);
+    expect(await nft.ownerOf(1n)).to.equal(await auction.getAddress());
   });
 
   it("reverts with AuctionNotFound for an unknown auction", async function () {
@@ -85,7 +102,7 @@ describe("BlindAuction: finalize", function () {
       expect(await auction.phaseOf(auctionId)).to.equal(Phase.Finalized);
     });
 
-    it("only invalid and unrevealed bids → NFT back to the seller, seller gets the forfeited deposits only", async function () {
+    it("only invalid and unrevealed bids → NFT back to the seller, the seller gets no money, the unrevealed deposit is burned", async function () {
       const { nft, auction, auctionId, seller, alice, bob, biddingEnd, revealEnd } =
         await loadFixture(auctionCreatedFixture);
       const invalid = await placeBid(auction, auctionId, alice, eth("3"), eth("2")); // deposit < value
@@ -94,11 +111,11 @@ describe("BlindAuction: finalize", function () {
       await revealBid(auction, auctionId, invalid);
       await time.increaseTo(revealEnd);
 
-      await expect(auction.finalize(auctionId))
-        .to.emit(auction, "AuctionFinalized")
-        .withArgs(auctionId, ethers.ZeroAddress, 0n, eth("1"));
+      const tx = auction.finalize(auctionId);
+      await expect(tx).to.emit(auction, "AuctionFinalized").withArgs(auctionId, ethers.ZeroAddress, 0n, eth("1"));
+      await expect(tx).to.changeEtherBalance(BURN_ADDRESS, eth("1"));
       expect(await nft.ownerOf(1n)).to.equal(seller.address);
-      expect(await auction.pendingWithdrawals(seller.address)).to.equal(eth("1"));
+      expect(await auction.pendingWithdrawals(seller.address)).to.equal(0n);
       expect(await auction.pendingWithdrawals(alice.address)).to.equal(eth("2"));
     });
   });

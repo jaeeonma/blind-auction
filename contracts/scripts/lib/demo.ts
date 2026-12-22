@@ -13,8 +13,8 @@ import { moveTimeTo, type DevProvider } from "./time";
 // | A      | 5       | 3      | displaced by B  | 5      |
 // | B      | 4       | 4      | wins            | 0      |
 // | C      | 2       | 3      | invalid         | 2      |
-// | D      | 3       | hidden | forfeited       | -      |
-// | seller |         |        |                 | 4 + 3  |
+// | D      | 3       | hidden | forfeited       | - (3 burned) |
+// | seller |         |        |                 | 4      |
 
 const eth = (v: string) => parseEther(v);
 const fmt = (wei: bigint) => `${formatEther(wei)} ETH`;
@@ -27,7 +27,7 @@ export const EXAMPLE = {
     { name: "D", value: eth("1"), deposit: eth("3"), reveal: false },
   ],
   /** Ledger credited by THIS auction (design.md 7번). */
-  ledger: { seller: eth("7"), A: eth("5"), B: 0n, C: eth("2"), D: 0n } as Record<string, bigint>,
+  ledger: { seller: eth("4"), A: eth("5"), B: 0n, C: eth("2"), D: 0n } as Record<string, bigint>,
   winner: "B",
   winningBid: eth("4"),
   forfeited: eth("3"),
@@ -100,6 +100,9 @@ export async function runExample(
   }
   const contractAddress = await auction.getAddress();
   const balanceBefore = await provider.getBalance(contractAddress);
+  // Deposits of bids that are never revealed go here at finalize, not to the seller (design.md 4번 Q4).
+  const BURN_ADDRESS = await auction.BURN_ADDRESS();
+  const burnedBefore = await provider.getBalance(BURN_ADDRESS);
 
   log("\n1. 생성: 새 NFT를 발행하고 새 경매를 연다 (입찰 10m, 공개 1d)");
   const sellerNft = nft.connect(accounts.seller) as MockNFT;
@@ -127,11 +130,12 @@ export async function runExample(
   log("4. 종료 (판매자도 낙찰자도 아닌 D가 호출)");
   await moveTimeTo(provider, created.revealEnd);
   const fin = await finalizeAuction(as(accounts.bidders[3]), auctionId);
-  log(`   낙찰가 ${fmt(fin.winningBid)}, 몰수금 ${fmt(fin.forfeited)}`);
+  log(`   낙찰가 ${fmt(fin.winningBid)}, 몰수금(소각) ${fmt(fin.forfeited)}`);
   log(`   낙찰자: ${fin.winner}`);
   check(fin.winner === addresses[EXAMPLE.winner], "낙찰자는 B여야 한다");
   check(fin.winningBid === EXAMPLE.winningBid, "낙찰가는 4 ETH여야 한다");
   check(fin.forfeited === EXAMPLE.forfeited, "몰수금은 D의 보증금 3 ETH여야 한다");
+  check((await provider.getBalance(BURN_ADDRESS)) === burnedBefore + EXAMPLE.forfeited, "몰수금은 소각 주소로 가야 한다 (판매자에게 가지 않음)");
   check((await nft.ownerOf(tokenId)) === addresses[EXAMPLE.winner], "NFT는 낙찰자에게 가야 한다");
 
   log("5. 이번 경매가 장부에 적은 금액 (design.md 7번)");
@@ -143,8 +147,8 @@ export async function runExample(
     check(ledger[n] === EXAMPLE.ledger[n], `${label(n)}의 이번 경매 장부가 7번 예시와 같아야 한다`);
   }
   const ledgerTotal = Object.values(ledger).reduce((s, v) => s + v, 0n);
-  log(`   ${padColumns("합계", 6)} ${fmt(ledgerTotal)} = 보증금 합계 ${fmt(EXAMPLE.totalDeposits)}`);
-  check(ledgerTotal === EXAMPLE.totalDeposits, "장부 합계는 보증금 합계와 같아야 한다");
+  log(`   ${padColumns("합계", 6)} ${fmt(ledgerTotal)} + 소각 ${fmt(fin.forfeited)} = 보증금 합계 ${fmt(EXAMPLE.totalDeposits)}`);
+  check(ledgerTotal + fin.forfeited === EXAMPLE.totalDeposits, "장부 합계와 소각액을 더하면 보증금 합계와 같아야 한다");
 
   log("6. 출금");
   const withdrawn: Record<string, bigint> = {};

@@ -213,7 +213,7 @@ function phaseCard(p, s) {
   let status;
   if (!p.bid) status = "입찰하지 않음";
   else if (p.bid.revealed) status = `공개함 · 보증금 ${deposit}`;
-  else if (s.phase === "awaiting_finalize") status = `공개하지 않음 · 보증금 ${deposit}는 종료하면 판매자에게 몰수`;
+  else if (s.phase === "awaiting_finalize") status = `공개하지 않음 · 보증금 ${deposit}는 종료하면 몰수되어 소각`;
   else if (s.phase === "finalized") status = `공개하지 않아 보증금 ${deposit} 몰수`;
   else status = `입찰함 · 보증금 ${deposit}` + (p.saved ? ` · 이 브라우저에 저장된 입찰가 ${formatEth(p.saved.value)}` : "");
   switch (s.phase) {
@@ -324,7 +324,8 @@ export function bidLook(person, s, facts) {
 
 /**
  * Where a bidder's deposit is now, as pieces of the bar under the cards (design.md 7번):
- * held by the contract, returned to the bidder, paid to the seller as the price, or forfeited.
+ * held by the contract, returned to the bidder, paid to the seller as the price, or forfeited
+ * (burned at finalize: it goes to nobody, not to the seller, design.md 4번 Q4).
  * @param {Person} person
  * @param {Stage} s
  * @param {AuctionFacts} facts
@@ -345,7 +346,7 @@ export function depositFate(person, s, facts) {
 
 /**
  * Where the money of this auction is, summed from depositFate (design.md 7번): still in the box
- * (held by the contract), back with each bidder, or with the seller as the price and as forfeits.
+ * (held by the contract), back with each bidder, with the seller as the price, or burned as forfeits.
  * @param {Stage} s
  * @param {AuctionFacts} facts
  * @returns {{ held: bigint, price: bigint, forfeit: bigint, refunds: Record<number, bigint> }}

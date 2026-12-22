@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { placeBid, revealFromFile, revertName } from "../../scripts/lib/bid";
-import { bidFilePath, readBidFile, type BidKey } from "../../scripts/lib/bid-files";
+import { bidFileExists, bidFilePath, readBidFile, type BidKey } from "../../scripts/lib/bid-files";
 import { computeCommitment } from "../../scripts/lib/commitment";
 import { auctionCreatedFixture } from "../fixtures";
 
@@ -121,6 +121,16 @@ describe("scripts: bid, reveal with secret files (design.md 12번)", function ()
       expect(placed.warnings).to.have.length(1);
       expect(placed.warnings[0]).to.match(/무효 입찰/);
       expect((await f.auction.getBid(f.auctionId, f.carol.address)).deposit).to.equal(eth("2"));
+    });
+
+    it("refuses a bid from the seller of the auction without sending and without saving a secret", async function () {
+      const f = await loadFixture(auctionCreatedFixture);
+      await expectNoTransaction(
+        f.seller,
+        () => placeBid(f.auction.connect(f.seller), f.seller, f.auctionId, eth("1"), eth("1"), dir),
+        /경매 0번의 판매자는 입찰할 수 없습니다/,
+      );
+      expect(bidFileExists(await keyOf(f, f.seller), dir)).to.equal(false);
     });
 
     it("refuses a second bid without sending and without touching the saved secret", async function () {

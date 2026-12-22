@@ -127,7 +127,7 @@ describe("web: 경매 진행 화면 (pure)", () => {
     expect(cardFor(person(2), stage("finalized")).action?.reason).toBe("장부에 받을 돈이 없습니다");
     expect(cardFor(person(1), stage("none")).action).toBeNull();
     // An unrevealed bid is shown as forfeited (design.md 4번 Q4), the revealed one as revealed.
-    expect(cardFor(person(4, { bid: bidOf("3") }), stage("awaiting_finalize")).status).toBe("공개하지 않음 · 보증금 3 ETH는 종료하면 판매자에게 몰수");
+    expect(cardFor(person(4, { bid: bidOf("3") }), stage("awaiting_finalize")).status).toBe("공개하지 않음 · 보증금 3 ETH는 종료하면 몰수되어 소각");
     expect(cardFor(person(4, { bid: bidOf("3") }), stage("finalized")).status).toBe("공개하지 않아 보증금 3 ETH 몰수");
     expect(cardFor(person(1, { bid: bidOf("5", true) }), stage("finalized")).status).toBe("공개함 · 보증금 5 ETH");
   });
@@ -220,8 +220,9 @@ describe("web: 경매 진행 화면 on the test node", () => {
 
     s = await loadStage(c, store, addresses);
     expect(s.phase).toBe("finalized");
-    // A won at 3 with a deposit of 5: 2 back to A; the seller gets 3 plus D's forfeited 3.
-    expect(s.people.map((p) => p.pending)).toEqual([eth("6"), eth("2"), 0n, 0n, 0n]);
+    // A won at 3 with a deposit of 5: 2 back to A. The seller gets the price 3 only: D's 3 was not
+    // revealed, so it is burned at finalize and credited to nobody (design.md 4번 Q4).
+    expect(s.people.map((p) => p.pending)).toEqual([eth("3"), eth("2"), 0n, 0n, 0n]);
     expect(cardFor(s.people[2]!, s).action?.reason).toBe("장부에 받을 돈이 없습니다");
     await withdrawAll(c, await signer(0));
     expect((await loadStage(c, store, addresses)).people[0]!.pending).toBe(0n);
@@ -382,7 +383,7 @@ describe("web: 경매 진행 화면의 그림 (pure)", () => {
     expect(sum(mid, "refund")).toBe(eth("7"));
     expect(sum(mid, "held")).toBe(eth("7"));
 
-    // Finalized: seller gets the price 4 and D's forfeited 3, bidders get back 5 + 2; total 14.
+    // Finalized: the seller gets the price 4, D's 3 is forfeited (burned), bidders get back 5 + 2; total 14.
     const done = stage("finalized");
     const end = [A(true), B(true), C(true), D()].flatMap((p) => depositFate(p, done, bWins));
     expect(sum(end, "price")).toBe(eth("4"));

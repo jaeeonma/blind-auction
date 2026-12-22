@@ -352,9 +352,12 @@ export class StageScreen {
     const known = s.people.reduce((sum, person) => sum + (person.role.seller || !person.bid ? 0n : person.bid.deposit), 0n);
     const others = scene !== 1 && s.phase !== "finalized" && shot.totalDeposits > known ? shot.totalDeposits - known : 0n;
     const holding = scene === 1 ? 0n : shot.money.held + others;
-    this.boxMoney.show(holding.toString(), () => [
+    // Deposits of bids that were never opened leave the box at 결과 확정, to nobody (design.md 4번 Q4).
+    const burned = scene === 1 ? 0n : shot.money.forfeit;
+    this.boxMoney.show(JSON.stringify([holding.toString(), burned.toString()]), () => [
       el("span", {}, "맡은 보증금"),
       el("strong", { class: holding > 0n ? "" : "none" }, coinIcon(), eth(holding)),
+      burned > 0n ? el("span", { class: "burned", title: "공개하지 않은 입찰의 보증금입니다. 판매자도 받지 못합니다." }, `소각 ${eth(burned)}`) : null,
     ]);
   }
 
@@ -376,9 +379,8 @@ export class StageScreen {
     const things = [];
     if (card.role.seller) {
       if (scene === 4 && s.phase === "finalized") {
-        const income = money.price + money.forfeit;
-        if (income > 0n) things.push(["got", `받음 ${eth(income)}`]);
-        if (money.price > 0n && money.forfeit > 0n) things.push(["note", `낙찰가 ${eth(money.price)} + 몰수 ${eth(money.forfeit)}`]);
+        // The seller gets the price only. Forfeited deposits are burned (design.md 4번 Q4), shown at the box.
+        if (money.price > 0n) things.push(["got", `받음 ${eth(money.price)}`]);
       } else if (scene !== 1) things.push(["wait", "물건을 맡겼습니다"]);
     } else if (scene !== 1 && person.bid) {
       const back = money.refunds[index] ?? 0n;

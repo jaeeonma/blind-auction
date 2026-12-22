@@ -77,12 +77,15 @@ describe("BlindAuction: bid", function () {
     );
   });
 
-  it("allows the seller to bid", async function () {
-    const { auction, auctionId, seller } = await loadFixture(auctionCreatedFixture);
-    await expect(auction.connect(seller).bid(auctionId, ethers.id("x"), { value: 1n })).to.emit(
+  it("reverts with SellerCannotBid when the seller of the auction bids (design.md 4번 Q9)", async function () {
+    const { auction, auctionId, seller, alice } = await loadFixture(auctionCreatedFixture);
+    await expect(auction.connect(seller).bid(auctionId, ethers.id("x"), { value: 1n })).to.be.revertedWithCustomError(
       auction,
-      "BidCommitted",
+      "SellerCannotBid",
     );
+    expect((await auction.getAuction(auctionId)).bidCount).to.equal(0n);
+    // Only the address that created this auction is refused; anyone else bids as before.
+    await expect(auction.connect(alice).bid(auctionId, ethers.id("x"), { value: 1n })).to.emit(auction, "BidCommitted");
   });
 
   it("accepts a bid in the last second of the bidding phase", async function () {

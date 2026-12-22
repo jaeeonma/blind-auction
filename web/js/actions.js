@@ -115,6 +115,10 @@ export async function placeBid(chain, signer, store, auctionId, value, deposit) 
   const bidder = await signer.getAddress();
   const phase = await phaseOf(chain, auctionId);
   if (phase !== "bidding") throw new Error(`경매 ${auctionId}번은 입찰 기간이 아닙니다 (현재: ${phase})`);
+  const seller = String((await chain.auction.getFunction("getAuction")(auctionId)).seller);
+  if (seller.toLowerCase() === bidder.toLowerCase()) {
+    throw new Error(`경매 ${auctionId}번의 판매자는 입찰할 수 없습니다 (design.md 4번 Q9): ${bidder}`);
+  }
   if (await findBid(chain, auctionId, bidder)) {
     // The saved entry (if any) is left untouched: it holds the secret of the bid on chain.
     throw new Error(`경매 ${auctionId}번에 이미 입찰한 지갑입니다 (지갑당 한 번, design.md 4번 Q10): ${bidder}`);
