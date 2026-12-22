@@ -390,6 +390,8 @@ BlindAuction에서 빠진 분기 하나는 `finalize`의 재진입 잠금(`nonRe
 | | `feat/indexer-lock` | [#21](https://github.com/jaeeonma/blind-auction/pull/21) | Indexer 중복 실행 막기 (PostgreSQL advisory lock), 실행 중 reset 거부 |
 | 발표 전 점검 (12/22) | `fix/presentation-prep` | [#22](https://github.com/jaeeonma/blind-auction/pull/22) | API가 포트 사용 중이면 알려 주고 멈춤, README의 npm audit·테스트 시간 수정, 발표 메모(`docs/presentation-notes.md`) |
 | | `docs/presentation-notes-sync` | [#23](https://github.com/jaeeonma/blind-auction/pull/23) | 발표 메모의 PR·커밋 수를 병합 후 기준으로 고침 |
+| | `docs/presentation-notes-ref` | [#24](https://github.com/jaeeonma/blind-auction/pull/24) | 발표 메모의 절 번호 참조 수정 |
+| | `feat/web-redesign` | [#25](https://github.com/jaeeonma/blind-auction/pull/25) | 시연용 화면을 그림 중심으로 다시 만듦 (단계 그림, 봉투, 보증금 막대) |
 
 **작업 규칙**
 - 커밋은 기능 하나가 테스트를 통과할 때마다 작게 나눈다. 메시지는 Conventional Commits + 한국어(`feat(contract): 입찰 기능 추가`). 6단계 전까지 `main`에 커밋 48개.
