@@ -42,14 +42,14 @@ describe("BlindAuction: withdraw", function () {
   it("the winner and the seller withdraw their shares after finalize", async function () {
     const { auction, auctionId, seller, alice, bob, biddingEnd, revealEnd } = await loadFixture(auctionCreatedFixture);
     const aliceBid = await placeBid(auction, auctionId, alice, eth("3"), eth("5"));
-    await placeBid(auction, auctionId, bob, eth("1"), eth("1")); // never revealed → forfeited
+    await placeBid(auction, auctionId, bob, eth("1"), eth("1")); // never revealed → burned at finalize
     await time.increaseTo(biddingEnd);
     await revealBid(auction, auctionId, aliceBid);
     await time.increaseTo(revealEnd);
     await auction.finalize(auctionId);
 
     await expect(auction.connect(alice).withdraw()).to.changeEtherBalance(alice, eth("2")); // 5 − 3
-    await expect(auction.connect(seller).withdraw()).to.changeEtherBalance(seller, eth("4")); // 3 + 1
+    await expect(auction.connect(seller).withdraw()).to.changeEtherBalance(seller, eth("3")); // the price only
     expect(await ethers.provider.getBalance(await auction.getAddress())).to.equal(0n);
   });
 

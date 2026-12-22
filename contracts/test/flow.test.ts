@@ -12,16 +12,18 @@ describe("BlindAuction: full flow (design.md 7번 example)", function () {
    * | A      | 5       | 3        | displaced by B  | 5 (when B reveals)  |
    * | B      | 4       | 4        | wins            | 0 (at finalize)     |
    * | C      | 2       | 3        | invalid         | 2 (when C reveals)  |
-   * | D      | 3       | hidden   | forfeited       | -                   |
-   * | seller |         |          |                 | 4 + 3 = 7 (finalize)|
+   * | D      | 3       | hidden   | forfeited       | - (3 burned)        |
+   * | seller |         |          |                 | 4 (finalize)        |
    *
-   * Reveal order A → B → C, D never reveals. Ledger total 14 = deposit total 14.
+   * Reveal order A → B → C, D never reveals. Ledger total 11 + burned 3 = deposit total 14.
    */
   it("create → bid → reveal → finalize → withdraw; the ledger matches the deposits exactly", async function () {
     const { nft, auction, auctionId, seller, alice, bob, carol, other, biddingEnd, revealEnd } =
       await loadFixture(auctionCreatedFixture);
     const [A, B, C, D] = [alice, bob, carol, other];
     const auctionAddress = await auction.getAddress();
+    const BURN_ADDRESS = await auction.BURN_ADDRESS();
+    const burnedBefore = await ethers.provider.getBalance(BURN_ADDRESS);
 
     // 1. Bid
     const a = await placeBid(auction, auctionId, A, eth("3"), eth("5"));
@@ -61,16 +63,17 @@ describe("BlindAuction: full flow (design.md 7번 example)", function () {
       D: await auction.pendingWithdrawals(D.address),
       seller: await auction.pendingWithdrawals(seller.address),
     };
-    expect(ledger).to.deep.equal({ A: eth("5"), B: 0n, C: eth("2"), D: 0n, seller: eth("7") });
-    // Ledger total = deposit total: nothing is left over or missing in the contract.
+    expect(ledger).to.deep.equal({ A: eth("5"), B: 0n, C: eth("2"), D: 0n, seller: eth("4") });
+    // Ledger total + burned = deposit total: nothing is left over or missing in the contract.
     const total = ledger.A + ledger.B + ledger.C + ledger.D + ledger.seller;
-    expect(total).to.equal(eth("14"));
+    expect(total).to.equal(eth("11"));
     expect(total).to.equal(await ethers.provider.getBalance(auctionAddress));
+    expect(await ethers.provider.getBalance(BURN_ADDRESS)).to.equal(burnedBefore + eth("3")); // D's deposit
 
     // 4. Withdraw
     await expect(auction.connect(A).withdraw()).to.changeEtherBalance(A, eth("5"));
     await expect(auction.connect(C).withdraw()).to.changeEtherBalance(C, eth("2"));
-    await expect(auction.connect(seller).withdraw()).to.changeEtherBalance(seller, eth("7"));
+    await expect(auction.connect(seller).withdraw()).to.changeEtherBalance(seller, eth("4"));
     await expect(auction.connect(B).withdraw()).to.be.revertedWithCustomError(auction, "NothingToWithdraw");
     await expect(auction.connect(D).withdraw()).to.be.revertedWithCustomError(auction, "NothingToWithdraw");
 

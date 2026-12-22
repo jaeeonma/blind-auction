@@ -40,7 +40,7 @@ describe("scripts: demo (design.md 7번 example)", function () {
     for (const r of [first, second]) {
       expect(r.leftover).to.deep.equal(NONE);
       expect(r.ledger).to.deep.equal(EXAMPLE.ledger);
-      expect(r.withdrawn).to.deep.equal({ seller: eth("7"), A: eth("5"), B: 0n, C: eth("2"), D: 0n });
+      expect(r.withdrawn).to.deep.equal({ seller: eth("4"), A: eth("5"), B: 0n, C: eth("2"), D: 0n });
     }
     expect(lines.filter((l) => l.includes("모든 검사 통과"))).to.have.length(2);
     expect(lines.some((l) => l.includes("남은 장부") || l.includes("이전에 남은 금액"))).to.equal(false);

@@ -8,7 +8,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 /// @notice Commit-Reveal 방식의 비공개 입찰 경매. NFT를 걸고 ETH로 입찰한다.
 /// @dev 설계 기준: docs/design.md 4~7번, 13번
 ///      - 하나의 컨트랙트가 여러 경매를 auctionId로 관리한다 (Indexer가 주소 하나만 감시하면 됨).
-///      - ETH는 Pull 방식으로만 지급한다: pendingWithdrawals(장부)에 적립 → 본인이 withdraw.
+///      - 사람에게 주는 ETH는 Pull 방식으로만 지급한다: pendingWithdrawals(장부)에 적립 → 본인이 withdraw.
+///        예외는 하나: 공개하지 않은 입찰의 보증금은 종료 때 BURN_ADDRESS로 보낸다 (소각, design.md 4번 Q4).
 ///      - 입찰자 전체를 순회하는 반복문을 두지 않는다 (가스 한도 초과로 종료가 막히는 것 방지, design.md 7번).
 contract BlindAuction is ReentrancyGuard {
     // ─────────────────────────────────────────────────────────────
@@ -59,6 +60,12 @@ contract BlindAuction is ReentrancyGuard {
     uint64 public constant MIN_REVEAL_DURATION = 1 days;
     uint64 public constant MAX_REVEAL_DURATION = 2 days;
 
+    /// @dev 공개하지 않은 입찰의 보증금을 보내는 주소 (design.md 4번 Q4).
+    ///      이 주소의 개인키를 가진 사람은 없다고 보고 "소각"으로 취급한다. 컨트랙트에도 되찾는 기능이 없다.
+    ///      판매자에게 주면, 판매자가 다른 지갑으로 입찰하고 공개하지 않아도 그 보증금이 자기에게 돌아와
+    ///      손해가 없다. 그래서 판매자도 다른 입찰자도 받지 못하게 한다.
+    address public constant BURN_ADDRESS = 0x000000000000000000000000000000000000dEaD;
+
     uint256 public nextAuctionId;
     mapping(uint256 => Auction) private auctions;
     /// @dev 지갑당 한 경매에 1회만 입찰하므로 (경매, 입찰자)마다 Bid 하나만 둔다 (design.md 4번 Q10).
@@ -82,7 +89,8 @@ contract BlindAuction is ReentrancyGuard {
     event BidCommitted(uint256 indexed auctionId, address indexed bidder, bytes32 commitment, uint256 deposit);
     /// @dev valid = 보증금 ≥ 입찰가. 낙찰·패찰은 종료됨 이벤트의 winner로 정한다 (design.md 6번).
     event BidRevealed(uint256 indexed auctionId, address indexed bidder, uint256 value, bool valid);
-    /// @dev 유찰이면 winner = address(0), winningBid = 0
+    /// @dev 유찰이면 winner = address(0), winningBid = 0.
+    ///      forfeited = 공개하지 않은 입찰의 보증금 합계. 판매자 몫이 아니라 BURN_ADDRESS로 보낸 금액이다.
     event AuctionFinalized(
         uint256 indexed auctionId,
         address indexed winner,
@@ -237,7 +245,8 @@ contract BlindAuction is ReentrancyGuard {
     /// @notice 공개 마감 후 경매를 정산한다. 누구나 1회 호출할 수 있다.
     /// @dev 판매자만 호출할 수 있으면, 결과가 마음에 안 드는 판매자가 호출하지 않아
     ///      모든 보증금이 묶일 수 있다. 그래서 누구나 호출할 수 있게 한다 (design.md 4번 Q8).
-    ///      입찰자별 반환은 공개 때 이미 장부에 적었으므로, 여기서는 낙찰자와 판매자 몫만 적는다.
+    ///      입찰자별 반환은 공개 때 이미 장부에 적었으므로, 여기서는 낙찰자와 판매자 몫만 적고
+    ///      공개하지 않은 입찰의 보증금을 소각한다.
     ///      입찰자 전체를 도는 반복문이 없어서 입찰자가 많아도 가스 상한에 걸리지 않는다 (design.md 7번).
     function finalize(uint256 auctionId) external nonReentrant {
         // [Checks] 공개 마감 후, 아직 종료되지 않았을 때만.
@@ -245,7 +254,7 @@ contract BlindAuction is ReentrancyGuard {
         Auction storage a = _getAuction(auctionId);
         if (_phase(a) != Phase.AwaitingFinalize) revert InvalidPhase();
 
-        // [Effects] 외부 호출(NFT 전송) 전에 "종료 여부" 표시와 장부 기록을 모두 끝낸다 (CEI 패턴).
+        // [Effects] 외부 호출(소각 송금, NFT 전송) 전에 "종료 여부" 표시와 장부 기록을 모두 끝낸다 (CEI 패턴).
         a.finalized = true;
 
         // 몰수금 = 보증금 전체 합계 − 공개된 보증금 합계 = 공개하지 않은 입찰의 보증금 (design.md 4번 Q4, 7번)
@@ -258,12 +267,21 @@ contract BlindAuction is ReentrancyGuard {
             // 낙찰자: 보증금 − 낙찰가. 유효 입찰이라 보증금 ≥ 낙찰가가 보장되므로 음수가 되지 않는다.
             pendingWithdrawals[winner] += bids[auctionId][winner].deposit - winningBid;
         }
-        // 판매자: 낙찰가 + 몰수금. 유효 입찰이 없으면 몰수금만 (design.md 4번 Q6, Q7).
-        pendingWithdrawals[a.seller] += winningBid + forfeited;
+        // 판매자: 낙찰가만. 몰수금은 판매자에게 주지 않는다 (design.md 4번 Q4, Q6).
+        // 유효 입찰이 없으면 winningBid가 0이라 판매자 장부는 그대로다 (Q7).
+        pendingWithdrawals[a.seller] += winningBid;
 
         emit AuctionFinalized(auctionId, winner, winningBid, forfeited);
 
-        // [Interactions] NFT는 낙찰자에게, 유효 입찰이 없으면 판매자에게 돌려준다 (design.md 5번).
+        // [Interactions] 몰수금 소각. 받는 쪽이 정해진 주소 하나라서 장부(Pull)를 거치지 않고 바로 보낸다:
+        // 장부에 적어 두면 그 주소로는 아무도 withdraw를 호출할 수 없어 돈이 컨트랙트에 남는다.
+        // 몰수금이 0이면 호출하지 않는다. 송금이 실패하면 revert → 위의 종료 표시와 장부 기록도 모두 취소된다.
+        if (forfeited > 0) {
+            (bool burned, ) = payable(BURN_ADDRESS).call{value: forfeited}("");
+            if (!burned) revert TransferFailed();
+        }
+
+        // NFT는 낙찰자에게, 유효 입찰이 없으면 판매자에게 돌려준다 (design.md 5번).
         // safeTransferFrom이 아닌 transferFrom: safeTransferFrom은 받는 쪽이 컨트랙트면 콜백을 호출하는데,
         // 낙찰자 컨트랙트가 콜백에서 revert하면 종료 전체가 취소되어 모든 정산이 막힌다.
         // NFT 주소는 판매자가 넣은 임의 컨트랙트라 이 호출 중에 다시 들어올 수 있으므로 nonReentrant도 단다.
