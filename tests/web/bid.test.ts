@@ -115,6 +115,17 @@ describe("web: bid and reveal with the browser's secret store", () => {
     expect(await nonceOf(1)).toBe(before);
   });
 
+  it("refuses a bid from the seller of the auction without sending and without saving a secret (design.md 4번 Q9)", async () => {
+    const s = await signer(0); // account 0 created the auction
+    const seller = await s.getAddress();
+    const before = await nonceOf(0);
+    await expect(placeBid(c, s, store, auctionId, eth("1"), eth("1"))).rejects.toThrow(
+      `경매 ${auctionId}번의 판매자는 입찰할 수 없습니다 (design.md 4번 Q9): ${seller}`,
+    );
+    expect(await nonceOf(0)).toBe(before);
+    expect(store.has(keyFor(c, auctionId, seller))).toBe(false);
+  });
+
   it("refuses a second bid of the wallet without sending and keeps the saved secret", async () => {
     const s = await signer(1);
     const bidder = await s.getAddress();

@@ -108,6 +108,7 @@ contract BlindAuction is ReentrancyGuard {
     error AuctionNotFound();
     error InvalidDuration();
     error InvalidPhase();
+    error SellerCannotBid();
     error AlreadyBid();
     error BidNotFound();
     error AlreadyRevealed();
@@ -160,12 +161,14 @@ contract BlindAuction is ReentrancyGuard {
     /// @notice 입찰 기간에 해시(commitment)와 보증금(ETH)을 제출한다.
     /// @dev 입찰가는 해시로만 올라가므로 공개 기간 전까지 드러나지 않는다 (design.md 8번).
     ///      지갑당 한 경매에 1회만 입찰할 수 있다 (design.md 4번 Q10).
-    ///      판매자의 입찰은 막지 않는다. 다른 지갑으로 입찰하면 우회되므로 막아도 의미가 없다 (Q9).
+    ///      경매를 만든 판매자 주소는 입찰할 수 없다 (Q9). 판매자가 다른 지갑으로 입찰하는 것까지는
+    ///      알아낼 수 없지만, 그렇게 넣은 입찰은 공개하지 않으면 보증금이 소각되어 손해가 된다 (Q4).
     ///      보증금 0도 막지 않는다. 보증금 ≥ 입찰가인지는 공개 때 판정한다 (Q3).
     function bid(uint256 auctionId, bytes32 commitment) external payable {
         // [Checks] 단계 검사를 가장 먼저 한다 (design.md 13번 "잘못된 상태").
         Auction storage a = _getAuction(auctionId);
         if (_phase(a) != Phase.Bidding) revert InvalidPhase();
+        if (msg.sender == a.seller) revert SellerCannotBid(); // design.md 13번 "권한 없는 사용자"
         Bid storage b = bids[auctionId][msg.sender];
         // seq는 1부터 매기므로 0이 아니면 이미 입찰한 지갑이다 (design.md 13번 "중복 실행").
         // 보증금 0 입찰도 있을 수 있어서 deposit이 아니라 seq로 확인한다.

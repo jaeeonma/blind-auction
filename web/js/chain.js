@@ -11,6 +11,7 @@ export const DEFAULT_RPC_URL = "http://127.0.0.1:8545";
  */
 export const AUCTION_ABI = [
   "function nextAuctionId() view returns (uint256)",
+  "function BURN_ADDRESS() view returns (address)",
   "function MIN_BIDDING_DURATION() view returns (uint64)",
   "function MAX_BIDDING_DURATION() view returns (uint64)",
   "function MIN_REVEAL_DURATION() view returns (uint64)",
@@ -31,6 +32,7 @@ export const AUCTION_ABI = [
   "error AuctionNotFound()",
   "error InvalidDuration()",
   "error InvalidPhase()",
+  "error SellerCannotBid()",
   "error AlreadyBid()",
   "error BidNotFound()",
   "error AlreadyRevealed()",
