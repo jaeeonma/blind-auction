@@ -61,7 +61,7 @@ page("02-봉투입찰-세단계", "봉투 입찰은 세 단계다", [
   t(1320, 264, "나눈다", { size: 38, weight: 800 }), nft(1180, 350, 120), t(1240, 510, "낙찰자에게", { size: 26, fill: C.muted }), coin(1400, 390, 28), coin(1400, 440, 28), t(1400, 510, "판매자에게", { size: 26, fill: C.muted }),
   t(1300, 620, "가장 높은 금액이", { size: 30 }), t(1300, 664, "낙찰받는다", { size: 30, weight: 800 }),
   arrow(528, 450, 572, 450), arrow(1028, 450, 1072, 450),
-  rect(80, 750, 1440, 90, { fill: C.goldSoft }), t(800, 806, "봉투 = 금액 + 비밀값 + 내 주소를 섞어 만든 암호. 거꾸로 풀 수 없고, 남이 베껴도 열 수 없다.", { size: 28, weight: 700, fill: "#7a5900" }),
+  rect(80, 750, 1440, 90, { fill: C.goldSoft }), t(800, 806, "봉투 = 금액 + 비밀값 + 내 주소를 섞어 만든 암호 같은 값(해시). 거꾸로 풀 수 없고, 남이 베껴도 열 수 없다.", { size: 26, weight: 700, fill: "#7a5900" }),
 ].join(""), "어려운 말로는 Commit-Reveal");
 
 // 3. The example
@@ -98,7 +98,7 @@ page("05-타임라인", "진행 과정", [
   rect(1140, 180, 124, 54, { rx: 27, fill: C.goldSoft }), t(1202, 216, "11월", { size: 26, weight: 800, fill: "#7a5900" }),
   rect(1274, 180, 230, 54, { rx: 27, fill: C.greenSoft }), t(1389, 216, "12월: 보완", { size: 26, weight: 800, fill: C.green }),
   ...tl.map(([d, a, b], i) => { const x = 120 + i * 124, up = i % 2 === 0, key = i === 8 || i === 10 || i === 11; const yy = up ? 380 : 560; return `<line x1="${x}" y1="480" x2="${x}" y2="${up ? 430 : 530}" stroke="${C.line}" stroke-width="4"/><circle cx="${x}" cy="480" r="${key ? 18 : 13}" fill="${key ? C.gold : C.navy}" stroke="#fff" stroke-width="4"/>` + t(x, yy, d, { size: 26, weight: 800, fill: key ? "#a66f00" : C.navy }) + t(x, yy + (up ? -70 : 36), a, { size: 22, weight: 700 }) + t(x, yy + (up ? -40 : 66), b, { size: 20, fill: C.muted }); }),
-  t(800, 760, "구현은 10월 27일까지 9일에 걸쳐 커밋했고, 발표 뒤 받은 의견을 설계로 다시 정리한 다음 12월에 일부를 구현했다.", { size: 26, fill: C.muted }),
+  t(800, 760, "9월 29일부터 10월 27일까지 커밋한 날은 9일이다. 발표 뒤 받은 의견을 설계로 다시 정리했고, 12월에 그 일부를 구현했다.", { size: 26, fill: C.muted }),
 ].join(""), "2026년 9월 29일 ~ 12월 23일");
 
 // 6. Feedback fix
@@ -111,17 +111,19 @@ const side = (x, head, col, bg, to, toFill, seller, note1, note2, bad) => [
 ].join("");
 page("06-피드백반영-몰수금", "피드백을 받고 고친 규칙", [
   side(80, "전 (10월)", C.red, C.redSoft, "판매자", C.navy, "낙찰가 4 + 3 = 7", "판매자가 다른 지갑으로 입찰하고", "안 열어도 돈이 돌아온다", true),
-  side(820, "후 (12월)", C.green, C.greenSoft, "소각", C.red, "아무도 못 받는다", "판매자는 낙찰가 4만 받는다.", "꼼수를 써도 이득이 없다", false),
+  side(820, "후 (12월)", C.green, C.greenSoft, "소각", C.red, "아무도 못 받는다", "판매자는 낙찰가 4만 받는다.", "안 열고 빠지면 보증금을 잃는다", false),
+  t(800, 868, "막지 못하는 것: 판매자가 다른 지갑으로 입찰해 스스로 낙찰받는 것 (대금이 자기에게 돌아온다)", { size: 24, fill: C.muted }),
   `<path d="M 630 372 C 630 268, 250 268, 236 398" fill="none" stroke="${C.red}" stroke-width="5" stroke-dasharray="4 12" stroke-linecap="round" marker-end="url(#ah-red)"/>`, t(432, 362, "사실은 같은 사람", { size: 24, weight: 700, fill: C.red }),
 ].join(""), "봉투를 열지 않은 사람의 보증금은 누구에게 가야 하나");
 
 // 7. Indexer incident
 const blocks = (y, skipFrom, skipTo) => Array.from({ length: 10 }, (_, i) => { const x = 180 + i * 128, skipped = i >= skipFrom && i <= skipTo; return rect(x, y, 104, 80, { rx: 10, fill: skipped ? C.redSoft : C.soft, stroke: skipped ? C.red : C.line, sw: 3 }) + t(x + 52, y + 50, i === 3 || i === 5 ? "입찰" : i === 7 ? "공개" : "", { size: 24, weight: 700, fill: skipped ? C.red : C.navy }); }).join("");
 page("07-문제해결-기록누락", "실제로 겪은 문제: 입찰 기록이 사라졌다", [
-  t(80, 220, "원인", { size: 34, weight: 800, anchor: "start", fill: C.red }), t(180, 220, "기록을 모으는 프로그램이 두 개 켜져 있었고, 책갈피 하나를 같이 썼다", { size: 28, anchor: "start" }),
+  t(80, 220, "원인", { size: 34, weight: 800, anchor: "start", fill: C.red }), t(180, 220, "기록을 모으는 프로그램이 두 개 켜져 있었고(하나는 예전 설정), 책갈피 하나를 같이 썼다", { size: 28, anchor: "start" }),
   blocks(260, 3, 5), t(110, 312, "블록", { size: 24, fill: C.muted }),
-  pill(360, 380, "A가 여기까지 읽음", C.navy, "#fff", { w: 300, size: 24 }), pill(1040, 380, "B가 책갈피를 여기로 옮김", C.red, "#fff", { w: 380, size: 24 }),
-  `<path d="M 510 403 C 640 470, 760 470, 850 408" fill="none" stroke="${C.red}" stroke-width="5" stroke-dasharray="4 12" stroke-linecap="round" marker-end="url(#ah-red)"/>`, t(680, 492, "A는 그 사이를 건너뛴다", { size: 26, weight: 800, fill: C.red }),
+  pill(350, 380, "첫 번째가 여기까지 읽음", C.navy, "#fff", { w: 340, size: 24 }), pill(1050, 380, "두 번째가 책갈피를 여기로 옮김", C.red, "#fff", { w: 440, size: 24 }),
+  `<path d="M 520 403 C 620 462, 740 462, 826 408" fill="none" stroke="${C.red}" stroke-width="5" stroke-dasharray="4 12" stroke-linecap="round" marker-end="url(#ah-red)"/>`, t(676, 488, "첫 번째는 그 사이를 건너뛴다", { size: 26, weight: 800, fill: C.red }),
+  t(800, 530, "두 번째는 예전 주소를 보고 있어서, 그 구간을 읽고도 아무것도 저장하지 않았다", { size: 24, fill: C.muted }),
   `<line x1="80" y1="560" x2="1520" y2="560" stroke="${C.line}" stroke-width="3"/>`,
   t(80, 630, "해결", { size: 34, weight: 800, anchor: "start", fill: C.green }), t(180, 630, "한 번에 하나만 쓰도록 잠금을 걸었다", { size: 28, anchor: "start" }),
   rect(180, 680, 380, 130, { fill: C.greenSoft }), t(370, 736, "첫 번째 프로그램", { size: 28, weight: 800 }), t(370, 780, "잠금을 잡고 기록한다", { size: 24, fill: C.green }),
