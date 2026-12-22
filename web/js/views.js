@@ -198,7 +198,7 @@ export function auctionDetail(data) {
  */
 export function resultBlock(a, names = {}) {
   if (!a.result) return el("p", { class: "muted" }, "아직 끝나지 않았습니다.");
-  const forfeited = tile("몰수금 (판매자 몫)", coinIcon(), el("strong", {}, formatEth(a.result.forfeited)));
+  const forfeited = tile("몰수금 (소각)", coinIcon(), el("strong", {}, formatEth(a.result.forfeited)));
   if (!a.result.winner) return el("div", { class: "tiles" }, tile("낙찰자", "유효 입찰 없음 · NFT는 판매자에게"), forfeited);
   return el(
     "div",

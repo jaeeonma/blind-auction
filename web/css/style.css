@@ -762,6 +762,16 @@ h3 {
 .box-money strong.none {
   color: var(--muted);
 }
+.box-money .burned {
+  margin-top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bad);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+  animation: arrive 0.45s ease-out;
+}
 @keyframes arrive {
   from {
     opacity: 0;
