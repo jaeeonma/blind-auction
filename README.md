@@ -396,6 +396,7 @@ BlindAuction에서 빠진 분기 하나는 `finalize`의 재진입 잠금(`nonRe
 | | `docs/presentation-notes-sync` | [#23](https://github.com/jaeeonma/blind-auction/pull/23) | 발표 메모의 PR·커밋 수를 병합 후 기준으로 고침 |
 | | `docs/presentation-notes-ref` | [#24](https://github.com/jaeeonma/blind-auction/pull/24) | 발표 메모의 절 번호 참조 수정 |
 | | `feat/web-redesign` | [#25](https://github.com/jaeeonma/blind-auction/pull/25) | 시연용 화면을 다시 만듦: 한 번에 한 장면, 가운데 경매함과 사람 사이의 위치로 진행을 보여 줌 |
+| | `feat/rules-feedback` | [#26](https://github.com/jaeeonma/blind-auction/pull/26) | 규칙 피드백 반영: 공개하지 않은 입찰의 보증금을 판매자에게 주지 않고 소각, 판매자 주소의 입찰 금지 |
 
 **작업 규칙**
 - 커밋은 기능 하나가 테스트를 통과할 때마다 작게 나눈다. 메시지는 Conventional Commits + 한국어(`feat(contract): 입찰 기능 추가`). 6단계 전까지 `main`에 커밋 48개.
