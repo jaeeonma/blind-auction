@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
@@ -6,6 +7,7 @@ import request from "supertest";
 import type { Express } from "express";
 import { createApp } from "../../api/app.js";
 import { createTestDb, type TestDb } from "../helpers/db.js";
+import { runServiceUntilExit } from "../helpers/system.js";
 
 // The API reads only the DB, so these tests seed rows directly and move indexer_state.last_block_time
 // to put auctions into each status. The chain → Indexer → API path is covered in 5단계 (design.md 14번).
@@ -365,5 +367,27 @@ describe("API (design.md 11번)", () => {
         expect(res.text).not.toContain('"name": "blind-auction"');
       }
     });
+  });
+});
+
+describe("API process (npm run api)", () => {
+  it("stops with what to do (exit 1) when the port is already in use, instead of printing 'listening'", async () => {
+    // Another program on the same port, bound the way Express binds (no host).
+    const other = createServer();
+    await new Promise<void>((resolve) => other.listen(0, resolve));
+    const { port } = other.address() as { port: number };
+    try {
+      // The pool connects lazily, so no database is needed to reach listen().
+      const r = await runServiceUntilExit("api", {
+        API_PORT: String(port),
+        DATABASE_URL: "postgresql://unused:unused@127.0.0.1:1/unused",
+      });
+      expect(r.code).toBe(1);
+      expect(r.output).toContain(`${port}번 포트`);
+      expect(r.output).toContain("API_PORT");
+      expect(r.output).not.toContain("listening");
+    } finally {
+      await new Promise<void>((resolve) => other.close(() => resolve()));
+    }
   });
 });

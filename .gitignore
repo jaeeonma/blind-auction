@@ -26,3 +26,6 @@ dist/
 .claude/
 .vscode/
 *.log
+
+# Local work files from Claude (other assignments, slides) — not part of this project
+Claude outputs/
