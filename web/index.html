@@ -12,23 +12,27 @@
   </head>
   <body>
     <header class="top">
-      <a class="brand" href="#/">Blind Auction</a>
+      <a class="brand" href="#/">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="3" y="8" width="26" height="18" rx="4" />
+          <polyline points="3,10 16,19 29,10" />
+          <circle cx="16" cy="19" r="3.5" />
+        </svg>
+        Blind Auction
+      </a>
       <nav id="menu" class="menu">
         <a href="#/" data-route="stage">경매 진행</a>
         <a href="#/auctions" data-route="list">경매 목록</a>
       </nav>
-      <span class="tag">시연용 화면 · 로컬 Hardhat 노드</span>
       <form id="search" class="search" autocomplete="off">
-        <input id="search-input" type="text" placeholder="참여한 경매 찾기: 지갑 주소 0x…" spellcheck="false" />
+        <input id="search-input" type="text" placeholder="지갑 주소로 참여 경매 찾기 0x…" spellcheck="false" />
         <button type="submit">찾기</button>
       </form>
       <div id="asof" class="asof" aria-live="polite">불러오는 중…</div>
     </header>
-    <div id="notice" class="notice-area" aria-live="polite"></div>
     <main id="main"></main>
-    <footer class="foot">
-      진행 상태는 서버 시계가 아니라 Indexer가 마지막으로 읽은 블록의 시간으로 계산합니다 (3초마다 새로고침).
-    </footer>
+    <div id="notice" class="notice-area" aria-live="polite"></div>
+    <footer class="foot">시연용 화면 · 로컬 Hardhat 노드 · 진행 상태는 블록 시간 기준 (3초마다 새로고침)</footer>
     <script type="module" src="/js/app.js"></script>
   </body>
 </html>

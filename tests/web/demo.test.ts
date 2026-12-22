@@ -2,7 +2,23 @@ import { Contract, Wallet } from "ethers";
 import { beforeEach, describe, expect, inject, it } from "vitest";
 import { mintNft, placeBid, revealFromStore, withdrawAll, finalizeAuction, moveTimeTo, auctionEnds } from "../../web/js/actions.js";
 import { NFT_ABI, connect, testAccounts, type Chain } from "../../web/js/chain.js";
-import { ROLES, cardFor, currentAuctionId, guide, loadStage, ownerName, startAuction, type Person, type Stage } from "../../web/js/demo.js";
+import {
+  ROLES,
+  bidLook,
+  cardFor,
+  currentAuctionId,
+  depositFate,
+  guide,
+  headline,
+  sceneOf,
+  settlement,
+  loadStage,
+  ownerName,
+  startAuction,
+  type AuctionFacts,
+  type Person,
+  type Stage,
+} from "../../web/js/demo.js";
 import { SecretStore } from "../../web/js/secrets.js";
 import { deployContracts, eth, type Chain as TestChain } from "../helpers/chain.js";
 
@@ -286,5 +302,120 @@ describe("web: 경매 진행 화면 on the test node", () => {
     await withdrawAll(c, await signer(1));
     const after = await loadStage(c, store, addresses);
     expect(after.people.every((p) => p.pending === 0n && cardFor(p, after).withdraw === null)).toBe(true);
+  });
+});
+
+// The drawings of the 경매 진행 screen (design.md 17번 B): the envelope of each bidder and the bar that
+// shows where every deposit went. Decided here without the DOM, drawn in stage.js.
+describe("web: 경매 진행 화면의 그림 (pure)", () => {
+  const savedBid = (value: string) => ({ value: eth(value).toString() }) as Person["saved"];
+  const facts = (extra: Partial<AuctionFacts> = {}): AuctionFacts => ({ leader: "", highestBid: 0n, apiBids: null, ...extra });
+  // design.md 7번: A 5/3, B 4/4, C 2/3, D 3/미공개 (보증금/입찰가). B is the highest valid bid.
+  const A = (revealed: boolean) => person(1, { bid: bidOf("5", revealed), saved: savedBid("3") });
+  const B = (revealed: boolean) => person(2, { bid: bidOf("4", revealed), saved: savedBid("4") });
+  const C = (revealed: boolean) => person(3, { bid: bidOf("2", revealed), saved: savedBid("3") });
+  const D = () => person(4, { bid: bidOf("3"), saved: savedBid("1") });
+  const bWins = facts({ leader: B(true).address, highestBid: eth("4") });
+
+  it("scenes: four, in the order things happen; 종료 대기 and 종료 are one scene", () => {
+    expect(["none", "bidding", "revealing", "awaiting_finalize", "finalized"].map((phase) => sceneOf(stage(phase)))).toEqual([1, 2, 3, 4, 4]);
+    // "다음 경매" on a finished auction shows 맡기기 again; it never hides an auction that is still running.
+    expect(sceneOf(stage("finalized"), true)).toBe(1);
+    for (const phase of ["bidding", "revealing", "awaiting_finalize"]) expect(sceneOf(stage(phase), true)).not.toBe(1);
+  });
+
+  it("headline: one line per scene, with how many have bid or revealed", () => {
+    expect(headline(stage("none"))).toEqual({ title: "판매자가 물건을 경매함에 맡깁니다", done: 0, total: 0 });
+    expect(headline(stage("finalized"), true).title).toBe(headline(stage("none")).title);
+    const twoBids = stage("bidding", [person(0), A(false), B(false), person(3), person(4)]);
+    expect(headline(twoBids)).toMatchObject({ done: 2, total: 4 });
+    // While revealing the dots count the bids that exist, not all four cards.
+    const oneRevealed = stage("revealing", [person(0), A(true), B(false), person(3), person(4)]);
+    expect(headline(oneRevealed)).toMatchObject({ done: 1, total: 2 });
+    expect(headline(stage("awaiting_finalize")).total).toBe(0);
+    expect(headline(stage("awaiting_finalize")).title).toContain("확정");
+    expect(headline(stage("finalized")).title).toBe("물건과 돈을 나눴습니다");
+  });
+
+  it("envelope: empty before the bid, sealed while hidden, never showing the value", () => {
+    expect(bidLook(person(1), stage("bidding"), facts())).toEqual({ art: "empty", value: "", badge: null, leader: false });
+    // The browser knows its own value (saved), but the sealed envelope does not show it.
+    for (const phase of ["bidding", "revealing"]) {
+      expect(bidLook(A(false), stage(phase), facts())).toEqual({ art: "sealed", value: "", badge: ["sealed", "비공개"], leader: false });
+    }
+  });
+
+  it("envelope: opened with the value; highest so far, lost and invalid are told apart", () => {
+    const s = stage("revealing");
+    expect(bidLook(B(true), s, bWins)).toEqual({ art: "open", value: "4 ETH", badge: ["lead", "최고가"], leader: true });
+    expect(bidLook(A(true), s, bWins)).toMatchObject({ art: "open", value: "3 ETH", badge: ["lost", "패찰"] });
+    // Before the Indexer has read the reveal: deposit 2 < value 3 is invalid by the same rule (design.md 4번).
+    expect(bidLook(C(true), s, bWins).badge).toEqual(["invalid", "무효"]);
+    // Once the API has it, its result and value are used, also when this browser has no saved copy.
+    const apiBids = [{ bidder: C(true).address, value: eth("3").toString(), result: "invalid" }];
+    const noCopy = person(3, { bid: bidOf("2", true) });
+    expect(bidLook(noCopy, s, { ...bWins, apiBids })).toMatchObject({ value: "3 ETH", badge: ["invalid", "무효"] });
+    expect(bidLook(noCopy, s, bWins)).toMatchObject({ art: "open", value: "공개", badge: ["lost", "패찰"] });
+    // After finalize the leader is the winner.
+    expect(bidLook(B(true), stage("finalized"), bWins).badge).toEqual(["won", "낙찰"]);
+  });
+
+  it("envelope: a bid that was not revealed is forfeited once the reveal phase is over", () => {
+    expect(bidLook(D(), stage("awaiting_finalize"), bWins)).toMatchObject({ art: "sealed", badge: ["forfeited", "몰수 예정"] });
+    expect(bidLook(D(), stage("finalized"), bWins)).toEqual({ art: "void", value: "", badge: ["forfeited", "몰수"], leader: false });
+  });
+
+  it("deposit bar: every deposit is held, returned, paid as the price or forfeited, and the pieces add up (design.md 7번)", () => {
+    const sum = (pieces: Array<{ kind: string; amount: bigint }>, kind: string) =>
+      pieces.filter((x) => x.kind === kind).reduce((t, x) => t + x.amount, 0n);
+    expect(depositFate(person(1), stage("bidding"), facts())).toEqual([]);
+
+    // Bidding: everything is held by the contract.
+    const bidding = stage("bidding");
+    const all = [A(false), B(false), C(false), D()].flatMap((p) => depositFate(p, bidding, facts()));
+    expect(all.every((x) => x.kind === "held")).toBe(true);
+    expect(sum(all, "held")).toBe(eth("14"));
+
+    // Revealing, A → B → C done: A and C are returned at once, B (highest) and D (sealed) stay held.
+    const revealing = stage("revealing");
+    const mid = [A(true), B(true), C(true), D()].flatMap((p) => depositFate(p, revealing, bWins));
+    expect(sum(mid, "refund")).toBe(eth("7"));
+    expect(sum(mid, "held")).toBe(eth("7"));
+
+    // Finalized: seller gets the price 4 and D's forfeited 3, bidders get back 5 + 2; total 14.
+    const done = stage("finalized");
+    const end = [A(true), B(true), C(true), D()].flatMap((p) => depositFate(p, done, bWins));
+    expect(sum(end, "price")).toBe(eth("4"));
+    expect(sum(end, "forfeit")).toBe(eth("3"));
+    expect(sum(end, "refund")).toBe(eth("7"));
+    expect(sum(end, "held")).toBe(0n);
+    expect(end.reduce((t, x) => t + x.amount, 0n)).toBe(eth("14"));
+
+    // The same pieces summed for the scene: what is in the box, with each bidder, and with the seller.
+    expect(settlement(stage("bidding", [person(0), A(false), B(false), C(false), D()]), facts())).toEqual({
+      held: eth("14"),
+      price: 0n,
+      forfeit: 0n,
+      refunds: {},
+    });
+    expect(settlement(stage("revealing", [person(0), A(true), B(true), C(true), D()]), bWins)).toEqual({
+      held: eth("7"),
+      price: 0n,
+      forfeit: 0n,
+      refunds: { 1: eth("5"), 3: eth("2") },
+    });
+    expect(settlement(stage("finalized", [person(0), A(true), B(true), C(true), D()]), bWins)).toEqual({
+      held: 0n,
+      price: eth("4"),
+      forfeit: eth("3"),
+      refunds: { 1: eth("5"), 2: 0n, 3: eth("2") },
+    });
+
+    // A winner who deposited more than the bid gets the rest back (보증금 − 낙찰가).
+    const rich = person(2, { bid: bidOf("6", true) });
+    expect(depositFate(rich, done, facts({ leader: rich.address, highestBid: eth("4") }))).toEqual([
+      { kind: "price", amount: eth("4") },
+      { kind: "refund", amount: eth("2") },
+    ]);
   });
 });

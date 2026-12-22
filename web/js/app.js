@@ -48,11 +48,15 @@ async function load(route) {
 }
 
 /**
+ * The status chip of the header: a dot, one short line, and the details in its tooltip.
  * @param {"ok" | "stale" | "error"} state
  * @param {string} text
+ * @param {string} [detail]
  */
-function showStatus(state, text) {
+function showStatus(state, text, detail = "") {
   const label = { ok: "정상", stale: "Indexer가 멈춘 것 같음", error: "연결 안 됨" }[state];
+  asOfBox.className = `asof ${state}`;
+  asOfBox.title = detail;
   replace(asOfBox, el("span", { class: `dot ${state}` }), el("span", {}, `${label} · ${text}`));
 }
 
@@ -83,7 +87,8 @@ async function refresh() {
     const waiting = participation.indexedUpTo(asOf.blockNumber);
     showStatus(
       freshness.isStale(now) ? "stale" : "ok",
-      `블록 #${asOf.blockNumber} · ${formatTime(asOf.blockTime)}${waiting ? ` · ${waiting}` : ""}`,
+      `블록 #${asOf.blockNumber}${waiting ? " · 반영 대기 중" : ""}`,
+      `Indexer가 마지막으로 읽은 블록의 시간: ${formatTime(asOf.blockTime)}${waiting ? ` · ${waiting}` : ""}`,
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

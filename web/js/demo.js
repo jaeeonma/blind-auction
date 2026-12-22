@@ -241,6 +241,129 @@ function phaseCard(p, s) {
 }
 
 /**
+ * What the drawings need to know about the auction besides the Stage.
+ * @typedef {{
+ *   leader: string,
+ *   highestBid: bigint,
+ *   apiBids: Array<{ bidder: string, value: string | null, result: string }> | null,
+ * }} AuctionFacts
+ *   leader: lowercase address of the highest valid bid so far (getAuction.highestBidder), "" when none
+ *   apiBids: the bids as the API has them, null while the Indexer has not read this auction
+ */
+
+/** The four scenes of the 경매 진행 screen, in the order things happen (design.md 17번 B). */
+export const SCENES = ["맡기기", "봉투 내기", "봉투 열기", "결과"];
+
+/**
+ * Which scene the screen shows: 1 맡기기 (no auction yet, or the next one is being prepared),
+ * 2 봉투 내기 (bidding), 3 봉투 열기 (revealing), 4 결과 (reveal phase over: settle, then pay out).
+ * The contract's 종료 대기 and 종료 are one scene: to a viewer both are "the result".
+ * @param {Stage} s
+ * @param {boolean} [preparing] true after "다음 경매" was pressed on a finished auction
+ * @returns {1 | 2 | 3 | 4}
+ */
+export function sceneOf(s, preparing = false) {
+  if (s.phase === "none" || (preparing && s.phase === "finalized")) return 1;
+  if (s.phase === "bidding") return 2;
+  if (s.phase === "revealing") return 3;
+  return 4;
+}
+
+/**
+ * The one line of the scene and the dots next to it.
+ * @param {Stage} s
+ * @param {boolean} [preparing]
+ * @returns {{ title: string, done: number, total: number }} done/total: e.g. 2 of 4 bidders have bid
+ */
+export function headline(s, preparing = false) {
+  const bidders = s.people.filter((p) => !p.role.seller);
+  const bids = bidders.filter((p) => p.bid).length;
+  const revealed = bidders.filter((p) => p.bid?.revealed).length;
+  switch (sceneOf(s, preparing)) {
+    case 1:
+      return { title: "판매자가 물건을 경매함에 맡깁니다", done: 0, total: 0 };
+    case 2:
+      return { title: "금액을 숨긴 봉투와 보증금을 넣습니다", done: bids, total: bidders.length };
+    case 3:
+      return { title: "봉투를 열어 금액을 확인합니다", done: revealed, total: bids };
+    default:
+      return { title: s.phase === "finalized" ? "물건과 돈을 나눴습니다" : "마감됐습니다. 결과를 확정합니다", done: 0, total: 0 };
+  }
+}
+
+/**
+ * How a bidder's envelope looks now and the short outcome under it (design.md 17번 B).
+ *   empty: no bid · sealed: bid placed, value hidden · open: revealed, the value is on the paper ·
+ *   void: never opened and the auction is over (deposit forfeited)
+ * @param {Person} person
+ * @param {Stage} s
+ * @param {AuctionFacts} facts
+ * @returns {{ art: "empty" | "sealed" | "open" | "void", value: string, badge: [string, string] | null, leader: boolean }}
+ *   badge: [code for the colour, words]
+ */
+export function bidLook(person, s, facts) {
+  const bid = person.bid;
+  if (!bid) return { art: "empty", value: "", badge: null, leader: false };
+  if (!bid.revealed) {
+    if (s.phase === "finalized") return { art: "void", value: "", badge: ["forfeited", "몰수"], leader: false };
+    if (s.phase === "awaiting_finalize") return { art: "sealed", value: "", badge: ["forfeited", "몰수 예정"], leader: false };
+    return { art: "sealed", value: "", badge: ["sealed", "비공개"], leader: false };
+  }
+  const address = person.address.toLowerCase();
+  const apiBid = facts.apiBids?.find((b) => b.bidder === address) ?? null;
+  // The revealed value: the API has it once the Indexer read the reveal; before that, this browser's copy.
+  const valueWei = apiBid?.value ?? person.saved?.value ?? null;
+  const value = valueWei === null ? "공개" : formatEth(valueWei);
+  if (facts.leader === address) {
+    return { art: "open", value, badge: s.phase === "finalized" ? ["won", "낙찰"] : ["lead", "최고가"], leader: true };
+  }
+  // Invalid = deposit below the bid (design.md 4번). Before the API knows, the same rule on the value.
+  const invalid = apiBid ? apiBid.result === "invalid" : valueWei !== null && BigInt(valueWei) > bid.deposit;
+  return { art: "open", value, badge: invalid ? ["invalid", "무효"] : ["lost", "패찰"], leader: false };
+}
+
+/**
+ * Where a bidder's deposit is now, as pieces of the bar under the cards (design.md 7번):
+ * held by the contract, returned to the bidder, paid to the seller as the price, or forfeited.
+ * @param {Person} person
+ * @param {Stage} s
+ * @param {AuctionFacts} facts
+ * @returns {Array<{ kind: "held" | "refund" | "price" | "forfeit", amount: bigint }>}
+ */
+export function depositFate(person, s, facts) {
+  const bid = person.bid;
+  if (!bid) return [];
+  const done = s.phase === "finalized";
+  if (!bid.revealed) return [{ kind: done ? "forfeit" : "held", amount: bid.deposit }];
+  if (facts.leader !== person.address.toLowerCase()) return [{ kind: "refund", amount: bid.deposit }];
+  if (!done) return [{ kind: "held", amount: bid.deposit }];
+  return [
+    { kind: /** @type {const} */ ("price"), amount: facts.highestBid },
+    { kind: /** @type {const} */ ("refund"), amount: bid.deposit - facts.highestBid },
+  ];
+}
+
+/**
+ * Where the money of this auction is, summed from depositFate (design.md 7번): still in the box
+ * (held by the contract), back with each bidder, or with the seller as the price and as forfeits.
+ * @param {Stage} s
+ * @param {AuctionFacts} facts
+ * @returns {{ held: bigint, price: bigint, forfeit: bigint, refunds: Record<number, bigint> }}
+ *   refunds: by account number of the bidder
+ */
+export function settlement(s, facts) {
+  const sum = { held: 0n, price: 0n, forfeit: 0n, refunds: /** @type {Record<number, bigint>} */ ({}) };
+  for (const person of s.people) {
+    if (person.role.seller) continue;
+    for (const piece of depositFate(person, s, facts)) {
+      if (piece.kind === "refund") sum.refunds[person.role.index] = (sum.refunds[person.role.index] ?? 0n) + piece.amount;
+      else sum[piece.kind] += piece.amount;
+    }
+  }
+  return sum;
+}
+
+/**
  * "새 경매 시작": the seller puts up a test NFT it already owns, or mints one first, then creates the
  * auction (approve included, createAuction in actions.js). Pressing again after a failure does not
  * pile up NFTs: the unused one is taken.
