@@ -533,87 +533,110 @@ h3 {
   background: var(--gold);
 }
 
-/* ── 경매 진행: top ──────────────────────────────────────── */
-.hero {
-  padding: 18px 22px 20px;
+/* ── 경매 진행: the four scenes and the one line ─────────── */
+.story {
+  padding: 16px 22px 18px;
   border-radius: 18px;
-  background: linear-gradient(135deg, #14213d 0%, #23366b 100%);
+  background: var(--navy);
   color: #fff;
   box-shadow: var(--shadow);
 }
-.hero-head {
+.scenes {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.scenes li {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.hero-link {
-  margin-left: 12px;
-  color: #b9c6f5;
-  font-size: 14px;
-  font-weight: 400;
-}
-.hero-note {
-  color: #c9d2ee;
-}
-.hero-warn {
-  margin: 10px 0 0;
-  color: #ffd8a8;
-}
-.hero .steps li {
+  gap: 8px;
+  flex: 1;
+  padding: 7px 12px;
+  border-radius: 999px;
   background: rgb(255 255 255 / 8%);
-  color: #aab6da;
+  color: #8f9cc4;
+  font-size: 15px;
+  font-weight: 700;
 }
-.hero .steps li .step-bubble {
-  background: rgb(255 255 255 / 12%);
+.scenes b {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 14%);
+  font-size: 13px;
 }
-.hero .steps li.done {
-  background: rgb(81 207 102 / 18%);
+.scenes li.done {
   color: #b2f2bb;
 }
-.hero .steps li.current {
+.scenes li.done b {
+  background: rgb(81 207 102 / 30%);
+}
+.scenes li.current {
   background: var(--gold);
   color: var(--navy);
 }
-.hero .steps li.current .step-bubble {
+.scenes li.current b {
   background: #fff;
 }
-.guide {
+.story-line {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px 24px;
-  margin-top: 16px;
+  gap: 16px 24px;
 }
-.guide-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.guide-text strong {
+.story-text h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  font-size: 24px;
-  line-height: 1.3;
+  gap: 14px;
+  font-size: 28px;
+  line-height: 1.25;
 }
-.guide-text > span {
-  color: #c9d2ee;
+.story-text p {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 22px;
+  margin: 4px 0 0;
   font-size: 14px;
+}
+.story-text p strong {
+  color: var(--gold);
+  font-size: 17px;
+}
+.story-text p a {
+  color: #b9c6f5;
+}
+.story-note {
+  color: #c9d2ee;
+}
+.story-warn {
+  margin: 10px 0 0;
+  color: #ffd8a8;
+}
+.story-next {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: none;
+}
+.story-next small {
+  color: #aab6da;
+  font-size: 12px;
 }
 .pips {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 16px;
-  color: #c9d2ee;
+  gap: 6px;
 }
 .pips i {
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   border: 2px solid #c9d2ee;
 }
@@ -621,108 +644,143 @@ h3 {
   background: var(--gold);
   border-color: var(--gold);
 }
-.guide-move {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-.guide-move small {
-  color: #aab6da;
-  font-size: 12px;
-}
 
-/* ── 경매 진행: the item and the people ──────────────────── */
+/* ── 경매 진행: the box in the middle, the people around it ─ */
 .scene {
   display: grid;
-  grid-template-columns: minmax(190px, 230px) 1fr;
-  gap: 16px;
-  margin-top: 16px;
-  align-items: start;
+  gap: 14px;
+  margin-top: 14px;
 }
-.scene-side {
+.scene-top {
   display: grid;
-  gap: 16px;
-}
-.scene-side .panel {
-  margin-top: 0;
-}
-.scene-main {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-.scene-main .panel {
-  margin-top: 0;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 14px;
 }
 .bidders {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
+  /* The four bidders stand under the four slots of the box. */
+  padding-left: 204px;
 }
-.item-art {
-  width: 130px;
-  margin: 0 auto;
+.box {
+  padding: 14px 18px 16px;
+  border: 3px solid var(--navy);
+  border-radius: 18px;
+  background: #fbfcff;
 }
-.item-name {
-  margin: 8px 0 12px;
-  text-align: center;
-  font-weight: 700;
-}
-.holder {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-}
-.holder li {
+.box h2 {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--bg);
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 19px;
+}
+.box h2 small {
   color: var(--muted);
-}
-.holder li + li {
-  position: relative;
-  margin-top: 12px;
-}
-.holder li + li::before {
-  content: "↓";
-  position: absolute;
-  top: -19px;
-  left: 14px;
-  color: #a3adc4;
+  font-size: 13px;
   font-weight: 400;
 }
-.holder li.here {
-  background: var(--navy);
-  color: #fff;
-  font-weight: 700;
+.box-inside {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) 150px;
+  gap: 16px;
+  align-items: center;
 }
-.holder-now {
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--muted);
+.nft {
+  width: 92px;
+  margin: 0 auto;
+  animation: arrive 0.45s ease-out;
 }
-.holder-now strong {
-  color: var(--ink);
+.nft-gone {
+  height: 92px;
+  border: 2px dashed #c3cadb;
+  border-radius: 12px;
+  animation: none;
 }
-
-.card {
+.slots {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.slot {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  align-items: center;
+  gap: 4px;
+  min-height: 132px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: var(--bg);
+}
+.slot-name {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.slot .envelope {
+  max-width: 96px;
+  animation: arrive 0.45s ease-out;
+}
+.slot .envelope.env-empty {
+  animation: none;
+}
+.slot-deposit {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.box-money {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+  border-radius: 12px;
+  background: var(--gold-soft);
+  color: #7a5900;
+  font-size: 13px;
+}
+.box-money strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 24px;
+}
+.box-money strong .ico {
+  width: 22px;
+  height: 22px;
+}
+.box-money strong.none {
+  color: var(--muted);
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.9);
+  }
+}
+
+.person {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
-  padding: 14px;
+  min-height: 150px;
+  padding: 12px;
   background: var(--card);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
 }
-.card-head {
+.person header {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -731,12 +789,13 @@ h3 {
   display: grid;
   place-items: center;
   flex: none;
-  width: 42px;
-  height: 42px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   color: #fff;
-  font-size: 19px;
+  font-size: 18px;
   font-weight: 800;
+  cursor: help;
 }
 .avatar-0 {
   background: #495057;
@@ -753,29 +812,52 @@ h3 {
 .avatar-4 {
   background: #9c36b5;
 }
-.wallet {
+.hold {
   display: flex;
   flex-direction: column;
+  gap: 6px;
+}
+.hold:empty,
+.card-action:empty,
+.card-pay:empty {
+  display: none;
+}
+.hold .nft {
+  width: 76px;
+}
+.tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 800;
+  animation: arrive 0.45s ease-out;
+}
+.tile-got {
+  background: var(--good-soft);
+  color: var(--good);
+}
+.tile-lost {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.tile-wait {
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  animation: none;
+}
+.secret-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   margin: 0;
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.3;
-}
-.role-note {
-  margin: 0;
-  padding: 5px 9px;
-  border-radius: 8px;
-  background: var(--gold-soft);
-  color: #7a5900;
-  font-size: 13px;
-  line-height: 1.35;
-}
-.look {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
 }
 .env-wrap {
   position: relative;
@@ -784,41 +866,16 @@ h3 {
 }
 .env-wrap .crown {
   position: absolute;
-  top: -16px;
+  top: -12px;
   left: 50%;
-  width: 30px;
-  height: 30px;
+  width: 26px;
+  height: 26px;
   transform: translateX(-50%);
   z-index: 1;
 }
-.deposit,
-.secret-note {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  margin: 0;
-  font-size: 14px;
-}
-.deposit {
-  font-weight: 700;
-}
-.secret-note {
-  color: var(--muted);
-  font-size: 13px;
-}
-.status {
-  margin: 0;
-  color: var(--muted);
-  font-size: 14px;
-}
-.card-action:empty,
-.look:empty {
-  display: none;
-}
 .bid-form {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(86px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
   gap: 8px;
 }
 .bid-form button {
@@ -835,7 +892,6 @@ h3 {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 12px;
   white-space: nowrap;
 }
 .bid-form label .ico {
@@ -858,136 +914,19 @@ h3 {
   border-color: #b9c6f5;
   background: var(--accent-soft);
 }
-.card-ledger {
-  display: grid;
-  gap: 8px;
+.card-pay {
   margin-top: auto;
 }
-.ledger {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--bg);
-  font-size: 13px;
-  color: var(--muted);
-}
-.ledger strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 16px;
-  color: var(--ink);
-}
-.ledger.has {
-  background: var(--good-soft);
-  color: var(--good);
-}
-.ledger.has strong {
-  color: var(--good);
-}
-
-/* ── 경매 진행: where the deposits went ───────────────────── */
-.bar {
-  display: flex;
-  gap: 3px;
-  height: 46px;
-}
-.seg {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  flex: 1 1 0;
-  min-width: 46px;
-  border-radius: 8px;
-  color: #fff;
-  font-size: 15px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.seg b {
-  display: inline;
-}
-.seg-held {
-  background: #8d99b8;
-}
-.seg-refund {
-  background: var(--good);
-}
-.seg-price {
-  background: var(--accent);
-}
-.seg-forfeit {
-  background: var(--bad);
-}
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 18px;
-  margin: 10px 0 0;
-  font-size: 14px;
-  color: var(--muted);
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.legend i {
-  width: 14px;
-  height: 14px;
-  border-radius: 4px;
-}
-.legend strong {
-  margin-left: auto;
-  color: var(--ink);
-}
-
-/* ── 경매 진행: records ──────────────────────────────────── */
-.pipe {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 0 0 12px;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-}
-.pipe li {
-  padding: 5px 12px;
-  border-radius: 999px;
-  background: var(--bg);
-  font-weight: 700;
-}
-.pipe li.pipe-arrow {
-  padding: 0;
-  background: none;
-  color: #a3adc4;
-}
-.pipe li.pipe-block {
-  margin-left: auto;
-  background: var(--good-soft);
-  color: var(--good);
-}
-.record + h2 {
-  margin-top: 18px;
-}
 .tools {
-  margin-top: 16px;
-  padding: 12px 20px;
+  margin-top: 14px;
+  padding: 10px 20px;
   border-radius: var(--radius);
-  background: var(--card);
+  background: transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
 }
 .tools summary {
   cursor: pointer;
-  font-weight: 700;
 }
 .tools .action {
   display: inline-flex;
@@ -1144,25 +1083,27 @@ section.tiles {
 }
 
 /* ── narrower screens ────────────────────────────────────── */
-@media (max-width: 1100px) {
-  .scene {
+@media (max-width: 1000px) {
+  .scene-top {
     grid-template-columns: 1fr;
-  }
-  .scene-side {
-    grid-template-columns: 1fr 1fr;
-    align-items: start;
   }
   .bidders {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-left: 0;
+  }
+  .box-inside {
+    grid-template-columns: 1fr;
   }
   .steps {
     grid-template-columns: repeat(2, 1fr);
   }
+  .story-line {
+    flex-wrap: wrap;
+  }
 }
 @media (max-width: 620px) {
-  .scene-side,
-  .bidders,
-  .detail-head {
-    grid-template-columns: 1fr;
+  .detail-head,
+  .slots {
+    grid-template-columns: 1fr 1fr;
   }
 }

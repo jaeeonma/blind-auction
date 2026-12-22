@@ -1,35 +1,39 @@
-// 경매 진행 화면 (design.md 17번 B), the first screen: the current auction from start to payout on one
-// page, drawn so that someone who has never seen an auction contract can follow it.
-//   top     the four phases as pictures, one line of what to do next, the time button, 새 경매 시작
-//   middle  the auctioned NFT and who holds it now; one card per demo account, where a bid is an
-//           envelope: sealed while the value is hidden, opened once it is revealed
-//   below   where every deposit went (a bar), then the bids and the result as the API has them
+// 경매 진행 화면 (design.md 17번 B), the first screen: one auction told as four scenes, one at a time.
+//   맡기기 → 봉투 내기 → 봉투 열기 → 결과
+// The screen has one rule a first-time viewer can read without words: what is inside the 경매함 (the
+// box in the middle) is held by the contract; what is next to a person is theirs. The NFT, the
+// envelopes and the money move between the box and the people as the auction goes on.
+// Addresses, balances, hashes and blocks are not here: they are on the 경매 목록 / 상세 screens.
 // Each part is redrawn only when what it shows changed, so the bid inputs survive the 3 s refresh.
 import { ApiError, getAuction, listAuctions } from "./api.js";
-import { ROLES, bidLook, cardFor, depositFate, guide, headline, loadStage, ownerName } from "./demo.js";
+import { ROLES, SCENES, bidLook, cardFor, guide, headline, loadStage, sceneOf, settlement } from "./demo.js";
 import { el, replace } from "./dom.js";
-import { formatEth, formatEthShort, shortAddress } from "./format.js";
-import { arrowIcon, coinIcon, crownIcon, envelopeArt, eyeIcon, lockIcon, nftArt } from "./icons.js";
-import { bidsTable, phaseSteps, resultBlock } from "./views.js";
+import { formatEth, formatEthShort } from "./format.js";
+import { coinIcon, crownIcon, envelopeArt, eyeIcon, lockIcon, nftArt } from "./icons.js";
 
 /** @typedef {import("./participate.js").Participation} Participation */
 /** @typedef {import("./demo.js").Stage} Stage */
 /** @typedef {import("./demo.js").Person} Person */
+/** @typedef {import("./demo.js").Role} Role */
+/** @typedef {import("./demo.js").AuctionFacts} AuctionFacts */
 /** @typedef {import("./views.js").AsOf} AsOf */
 
 /**
- * What the screen needs besides the Stage: the auction's totals on chain, the API's copy, and names.
+ * Everything one refresh read, for all parts of the screen.
  * @typedef {{
- *   leader: string,
- *   highestBid: bigint,
+ *   s: Stage,
+ *   scene: 1 | 2 | 3 | 4,
+ *   facts: AuctionFacts,
  *   totalDeposits: bigint,
- *   names: Record<string, string>,
- *   api: { asOf: AsOf, auction: import("./views.js").Auction & { bids: import("./views.js").Bid[] } } | null,
- * }} View
- *   leader: lowercase address of the highest valid bid so far, "" when there is none
+ *   money: ReturnType<typeof settlement>,
+ *   nftAt: "seller" | "box" | "none" | number,
+ * }} Shot
+ *   nftAt: where the auctioned NFT is drawn; a number is the account of the bidder who holds it
  */
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
+/** Account that sends 결과 확정 (finalize): D, who is neither the seller nor the winner. Anyone may. */
+const FINALIZER = 4;
 
 /** A part of the screen that is replaced only when its key changes. */
 class Part {
@@ -51,79 +55,79 @@ class Part {
 }
 
 /**
- * A button that is off for a reason (design.md 17번: an off button says why). The reason is written
- * under the button, or only in its tooltip when `quiet` (the number next to it already says why).
+ * A button; when it is off, the reason is under it (design.md 17번: an off button says why).
  * @param {string} label
  * @param {string} reason empty: the button can be pressed
  * @param {() => void} onClick
  * @param {string} [cls]
- * @param {boolean} [quiet]
  */
-function actionButton(label, reason, onClick, cls = "", quiet = false) {
+function actionButton(label, reason, onClick, cls = "") {
   const button = el("button", { type: "button", class: cls }, label);
   if (reason) {
     button.setAttribute("disabled", "");
     button.setAttribute("title", reason);
   } else button.addEventListener("click", onClick);
-  return el("span", { class: "action" }, button, reason && !quiet ? el("span", { class: "why" }, reason) : null);
+  return el("span", { class: "action" }, button, reason ? el("span", { class: "why" }, reason) : null);
 }
 
-/** "5 ETH" → "5": inside the bar the unit is in the legend. */
-const ethNumber = (/** @type {bigint} */ wei) => formatEth(wei.toString()).replace(" ETH", "");
-
 /**
- * What demo.js needs from a View to decide how an envelope looks and where a deposit is.
- * @param {View} view
- * @returns {import("./demo.js").AuctionFacts}
+ * A thing someone holds: money that came back, the NFT, a forfeited deposit.
+ * @param {string} kind got | lost | wait
+ * @param {...(Node | string | null)} children
  */
-const factsOf = (view) => ({ leader: view.leader, highestBid: view.highestBid, apiBids: view.api?.auction.bids ?? null });
+const tile = (kind, ...children) => el("div", { class: `tile tile-${kind}` }, ...children);
 
-const FATE_LABEL = { held: "컨트랙트가 보관 중", refund: "입찰자에게 반환", price: "낙찰가 → 판매자", forfeit: "몰수 → 판매자" };
+/** @param {bigint} wei */
+const eth = (wei) => formatEth(wei.toString());
 
 export class StageScreen {
   /** @param {Participation} p */
   constructor(p) {
     this.p = p;
-    this.top = new Part(el("section", { class: "hero" }));
-    this.item = new Part(el("section", { class: "panel item" }));
+    this.top = new Part(el("section", { class: "story" }));
+    // The box: the NFT, one slot per bidder for the envelope, and the money it holds.
+    this.boxNft = new Part(el("div", { class: "box-nft" }));
+    this.slots = ROLES.filter((r) => !r.seller).map((role) => ({ role, part: new Part(el("div", { class: "slot" })) }));
+    this.boxMoney = new Part(el("div", { class: "box-money" }));
     /** One card per demo account. The parts are separate so one changing never redraws the bid form. */
     this.cards = ROLES.map((role) => {
-      const wallet = new Part(el("p", { class: "wallet" }));
-      const look = new Part(el("div", { class: "look" }));
+      const hold = new Part(el("div", { class: "hold" }));
       const action = new Part(el("div", { class: "card-action" }));
-      const ledger = new Part(el("div", { class: "card-ledger" }));
+      const pay = new Part(el("div", { class: "card-pay" }));
+      const avatar = el("span", { class: `avatar avatar-${role.index}` }, role.seller ? "판" : role.name);
       const box = el(
         "section",
-        { class: role.seller ? "card seller" : "card" },
-        el(
-          "header",
-          { class: "card-head" },
-          el("span", { class: `avatar avatar-${role.index}` }, role.seller ? "판" : role.name),
-          el("div", {}, el("h3", {}, role.seller ? "판매자" : `입찰자 ${role.name}`), wallet.box),
-        ),
-        role.note ? el("p", { class: "role-note" }, role.note) : null,
-        look.box,
+        { class: role.seller ? "person seller" : "person" },
+        el("header", {}, avatar, el("h3", {}, role.seller ? "판매자" : `입찰자 ${role.name}`)),
+        hold.box,
         action.box,
-        ledger.box,
+        pay.box,
       );
-      return { role, box, wallet, look, action, ledger };
+      return { role, box, avatar, hold, action, pay };
     });
-    this.money = new Part(el("section", { class: "panel money" }));
-    this.record = new Part(el("div", { class: "record" }));
-    this.result = new Part(el("div"));
-    this.tools = new Part(el("details", { class: "tools" }));
     const [sellerCard, ...bidderCards] = this.cards;
     this.scene = el(
       "div",
       { class: "scene" },
-      el("div", { class: "scene-side" }, this.item.box, sellerCard ? sellerCard.box : null),
-      // The bar of deposits sits under the bidders: it is their money.
-      el("div", { class: "scene-main" }, el("div", { class: "bidders" }, bidderCards.map((c) => c.box)), this.money.box),
+      el(
+        "div",
+        { class: "scene-top" },
+        sellerCard ? sellerCard.box : null,
+        el(
+          "section",
+          { class: "box" },
+          el("h2", {}, lockIcon(), "경매함", el("small", {}, "컨트랙트가 맡아 둡니다")),
+          el("div", { class: "box-inside" }, this.boxNft.box, el("div", { class: "slots" }, this.slots.map((x) => x.part.box)), this.boxMoney.box),
+        ),
+      ),
+      el("div", { class: "bidders" }, bidderCards.map((c) => c.box)),
     );
-    this.recordPanel = el("section", { class: "panel" }, this.record.box, el("h2", {}, "결과"), this.result.box);
-    this.root = el("div", { class: "stage" }, this.top.box, this.scene, this.recordPanel, this.tools.box);
-    /** The API's copy of the current auction from the last refresh, for the cards' first draw. */
-    this.api = /** @type {View["api"]} */ (null);
+    this.tools = new Part(el("details", { class: "tools" }));
+    this.root = el("div", { class: "stage" }, this.top.box, this.scene, this.tools.box);
+    /** The API's bids of the current auction from the last refresh (values of revealed bids). */
+    this.api = /** @type {{ auctionId: string, bids: NonNullable<AuctionFacts["apiBids"]> } | null} */ (null);
+    /** Set by "다음 경매": show 맡기기 for the auction after this finished one. */
+    this.preparingAfter = /** @type {bigint | null} */ (null);
     this.running = false;
     this.again = false;
   }
@@ -154,107 +158,148 @@ export class StageScreen {
   async update() {
     const p = this.p;
     const ready = !p.connecting && p.chain !== null && p.store !== null;
-    // Without a node there is nothing the cards could do.
-    for (const box of [this.scene, this.recordPanel, this.tools.box]) box.hidden = !ready;
+    // Without a node there is nothing the scene could do.
+    for (const box of [this.scene, this.tools.box]) box.hidden = !ready;
     if (p.connecting) {
-      this.top.show("connecting", () => [el("h1", {}, "경매 진행"), el("p", { class: "hero-note" }, "노드에 연결하는 중…")]);
+      this.top.show("connecting", () => [el("h1", {}, "경매 진행"), el("p", { class: "story-note" }, "노드에 연결하는 중…")]);
       return (await listAuctions("")).asOf;
     }
     if (!p.chain || !p.store) {
       this.top.show(`off:${p.problem}`, () => [
         el("h1", {}, "경매 진행"),
-        el("p", { class: "hero-warn" }, p.problem || "브라우저 저장소를 쓸 수 없어 참여 기능을 쓸 수 없습니다 (secret을 저장할 곳이 없음)"),
-        p.rpcWarning ? el("p", { class: "hero-warn" }, p.rpcWarning) : null,
-        el("p", { class: "hero-note" }, "경매 조회는 위 메뉴의 경매 목록에서 할 수 있습니다."),
+        el("p", { class: "story-warn" }, p.problem || "브라우저 저장소를 쓸 수 없어 참여 기능을 쓸 수 없습니다 (secret을 저장할 곳이 없음)"),
+        p.rpcWarning ? el("p", { class: "story-warn" }, p.rpcWarning) : null,
+        el("p", { class: "story-note" }, "경매 조회는 위 메뉴의 경매 목록에서 할 수 있습니다."),
       ]);
       return (await listAuctions("")).asOf;
     }
 
-    const stage = await loadStage(p.chain, p.store, p.accounts.slice(0, ROLES.length).map((a) => a.address));
-    const view = await this.loadView(stage);
-    // Everything read from the chain is drawn first, so the cards work even while the API is down.
-    this.showTop(stage);
-    this.showItem(stage);
-    for (const card of this.cards) this.showCard(card, stage, view);
-    this.showMoney(stage, view);
-    this.showTools();
-    const asOf = await this.loadApi(stage, view);
-    for (const card of this.cards) this.showLook(card, stage, view);
-    this.showRecord(stage, view, asOf);
+    const s = await loadStage(p.chain, p.store, p.accounts.slice(0, ROLES.length).map((a) => a.address));
+    // Everything read from the chain is drawn first, so the scene works even while the API is down.
+    let shot = await this.shoot(s);
+    this.draw(shot);
+    const asOf = await this.loadApi(s);
+    // The API knows the value of a bid revealed from another browser; draw again if that changed anything.
+    shot = { ...shot, facts: { ...shot.facts, apiBids: this.apiBidsFor(s) } };
+    this.draw(shot);
     return asOf;
   }
 
+  /** @param {Stage} s */
+  apiBidsFor(s) {
+    return this.api && s.auctionId !== null && this.api.auctionId === s.auctionId.toString() ? this.api.bids : null;
+  }
+
   /**
-   * The auction's totals from the chain (getAuction), and the names of the demo accounts.
+   * One consistent picture of the auction from the chain: totals (getAuction), where the NFT is.
    * @param {Stage} s
-   * @returns {Promise<View>}
+   * @returns {Promise<Shot>}
    */
-  async loadView(s) {
-    /** @type {Record<string, string>} */
-    const names = {};
-    for (const person of s.people) names[person.address.toLowerCase()] = person.role.seller ? "판매자" : person.role.name;
-    /** @type {View} */
-    const view = { leader: "", highestBid: 0n, totalDeposits: 0n, names, api: null };
-    if (s.auctionId === null || !this.p.chain) return view;
-    if (this.api && this.api.auction.auctionId === s.auctionId.toString()) view.api = this.api;
-    try {
-      /** @type {any} */
-      const a = await this.p.chain.auction.getFunction("getAuction")(s.auctionId);
-      const highestBidder = String(a.highestBidder);
-      view.leader = highestBidder === ZERO_ADDRESS ? "" : highestBidder.toLowerCase();
-      view.highestBid = BigInt(a.highestBid);
-      view.totalDeposits = BigInt(a.totalDeposits);
-    } catch {
-      // Extra information: without it the cards still work, only "현재 최고가" and the bar are missing.
+  async shoot(s) {
+    if (this.preparingAfter !== null && this.preparingAfter !== s.auctionId) this.preparingAfter = null; // the next auction exists now
+    const preparing = this.preparingAfter !== null;
+    const scene = sceneOf(s, preparing);
+    /** @type {AuctionFacts} */
+    const facts = { leader: "", highestBid: 0n, apiBids: this.apiBidsFor(s) };
+    let totalDeposits = 0n;
+    if (s.auctionId !== null && this.p.chain) {
+      try {
+        /** @type {any} */
+        const a = await this.p.chain.auction.getFunction("getAuction")(s.auctionId);
+        const highestBidder = String(a.highestBidder);
+        facts.leader = highestBidder === ZERO_ADDRESS ? "" : highestBidder.toLowerCase();
+        facts.highestBid = BigInt(a.highestBid);
+        totalDeposits = BigInt(a.totalDeposits);
+      } catch {
+        // Extra information: without it the scene still works, only 최고가 and the box total are missing.
+      }
     }
-    return view;
+    /** @type {Shot["nftAt"]} */
+    let nftAt = "none";
+    if (scene === 1) nftAt = "seller";
+    else if (s.nft && this.p.chain) {
+      const owner = s.nft.owner.toLowerCase();
+      const holder = s.people.find((person) => person.address.toLowerCase() === owner);
+      if (owner === this.p.chain.deployment.blindAuction.toLowerCase()) nftAt = "box";
+      else if (holder) nftAt = holder.role.seller ? "seller" : holder.role.index;
+    }
+    return { s, scene, facts, totalDeposits, money: settlement(s, facts), nftAt };
   }
 
   /**
    * The current auction as the API has it (Indexer → DB, design.md 17번 A). 404: not indexed yet.
    * @param {Stage} s
-   * @param {View} view
    * @returns {Promise<AsOf>}
    */
-  async loadApi(s, view) {
+  async loadApi(s) {
     if (s.auctionId !== null) {
       try {
         const data = await getAuction(s.auctionId.toString());
-        this.api = view.api = data;
+        this.api = { auctionId: data.auction.auctionId, bids: data.auction.bids };
         return data.asOf;
       } catch (err) {
         if (!(err instanceof ApiError) || err.status !== 404) throw err;
       }
     }
-    this.api = view.api = null;
+    this.api = null;
     return (await listAuctions("")).asOf;
   }
 
-  /** @param {Stage} s */
-  showTop(s) {
+  /** @param {Shot} shot */
+  draw(shot) {
+    this.showTop(shot);
+    this.showBox(shot);
+    for (const card of this.cards) this.showCard(card, shot);
+    this.showTools();
+  }
+
+  /**
+   * The four scenes, the one line of this scene, and the one button that moves the story on.
+   * @param {Shot} shot
+   */
+  showTop(shot) {
+    const { s, scene } = shot;
+    const h = headline(s, this.preparingAfter !== null);
     const g = guide(s);
-    const h = headline(s);
-    this.top.show(JSON.stringify([s.auctionId?.toString(), s.phase, g.text, h, this.p.rpcWarning]), () => [
+    const auctionId = s.auctionId;
+    const winner = shot.facts.leader ? s.people.find((person) => person.address.toLowerCase() === shot.facts.leader) : undefined;
+    /** What happened, in a few words, once the auction is settled. */
+    let outcome = "";
+    if (scene === 4 && s.phase === "finalized") {
+      outcome = shot.facts.leader ? `${winner ? winner.role.name : "낙찰자"} 낙찰 · ${eth(shot.facts.highestBid)}` : "유효한 입찰이 없어 물건은 판매자에게";
+    }
+    /** @type {{ label: string, run: () => void, note: string }} */
+    let next;
+    if (scene === 1) next = { label: "경매함에 맡기기", run: () => void this.p.startAuction(), note: "" };
+    else if (g.move !== null && auctionId !== null) {
+      const move = g.move;
+      next = { label: `${g.moveLabel} ▶`, run: () => void this.p.moveTime(auctionId, move), note: "시간 건너뛰기 · 테스트 노드 전용" };
+    } else if (s.phase === "awaiting_finalize" && auctionId !== null) {
+      next = { label: "결과 확정", run: () => void this.p.finalize(auctionId, FINALIZER), note: "누구나 할 수 있습니다 (여기서는 D)" };
+    } else {
+      next = {
+        label: "다음 경매",
+        run: () => {
+          this.preparingAfter = auctionId;
+          void this.refresh();
+        },
+        note: "",
+      };
+    }
+    this.top.show(JSON.stringify([auctionId?.toString(), s.phase, scene, h, outcome, this.p.rpcWarning]), () => [
       el(
-        "div",
-        { class: "hero-head" },
-        el(
-          "h1",
-          {},
-          s.auctionId === null ? "경매 진행" : `경매 ${s.auctionId}번`,
-          s.auctionId === null ? null : el("a", { href: `#/auctions/${s.auctionId}`, class: "hero-link" }, "조회 화면으로 보기"),
-        ),
-        actionButton("＋ 새 경매 시작", "", () => void this.p.startAuction(), "ghost"),
+        "ol",
+        { class: "scenes" },
+        SCENES.map((name, i) => el("li", { class: i + 1 < scene ? "done" : i + 1 === scene ? "current" : "" }, el("b", {}, String(i + 1)), name)),
       ),
-      phaseSteps(s.phase),
       el(
         "div",
-        { class: "guide" },
+        { class: "story-line" },
         el(
           "div",
-          { class: "guide-text" },
+          { class: "story-text" },
           el(
-            "strong",
+            "h1",
             {},
             h.title,
             h.total > 0
@@ -262,132 +307,129 @@ export class StageScreen {
                   "span",
                   { class: "pips", title: `${h.done}/${h.total}` },
                   Array.from({ length: h.total }, (_, i) => el("i", { class: i < h.done ? "on" : "" })),
-                  ` ${h.done}/${h.total}`,
                 )
               : null,
           ),
-          el("span", {}, s.phase === "none" ? '오른쪽 위의 "새 경매 시작"을 누르세요.' : g.text),
+          el(
+            "p",
+            {},
+            outcome ? el("strong", {}, outcome) : null,
+            auctionId !== null && scene !== 1 ? el("a", { href: `#/auctions/${auctionId}` }, `경매 ${auctionId}번 기록 보기`) : null,
+          ),
         ),
-        g.move === null
-          ? null
-          : el(
-              "div",
-              { class: "guide-move" },
-              actionButton(
-                `${g.moveLabel} ▶`,
-                "",
-                () => void this.p.moveTime(/** @type {bigint} */ (s.auctionId), /** @type {"reveal" | "end"} */ (g.move)),
-                "gold",
-              ),
-              el("small", { title: "노드의 블록 시간을 이 경매의 마감 시각으로 옮깁니다. 되돌릴 수 없습니다." }, "시간 건너뛰기 · 테스트 노드 전용"),
-            ),
+        el("div", { class: "story-next" }, actionButton(next.label, "", next.run, "gold"), next.note ? el("small", { title: g.text }, next.note) : null),
       ),
-      this.p.rpcWarning ? el("p", { class: "hero-warn" }, this.p.rpcWarning) : null,
+      this.p.rpcWarning ? el("p", { class: "story-warn" }, this.p.rpcWarning) : null,
     ]);
   }
 
   /**
-   * The auctioned NFT and who holds it now: 판매자 → 경매 컨트랙트 (보관) → 낙찰자. Read from the chain
-   * (ownerOf), so it moves with the phase (design.md 17번).
-   * @param {Stage} s
+   * Inside the 경매함: the NFT while the contract holds it, one envelope slot per bidder, and the
+   * deposits it still holds. A slot is its own part, so only the envelope that changed moves.
+   * @param {Shot} shot
    */
-  showItem(s) {
-    const nft = s.nft;
-    if (!nft || !this.p.chain) {
-      this.item.show(`none:${s.phase}`, () => [
-        el("h2", {}, "경매 물건"),
-        el("p", { class: "muted" }, s.auctionId === null ? "경매를 시작하면 NFT 한 개가 올라옵니다." : "NFT 소유자를 읽지 못했습니다."),
+  showBox(shot) {
+    const { s, scene, facts } = shot;
+    const inBox = shot.nftAt === "box" && s.nft !== null;
+    this.boxNft.show(JSON.stringify([inBox, s.nft?.tokenId.toString()]), () => [
+      inBox && s.nft ? el("div", { class: "nft" }, nftArt(s.nft.tokenId, "NFT")) : el("div", { class: "nft nft-gone" }),
+    ]);
+    for (const { role, part } of this.slots) {
+      const person = /** @type {Person} */ (s.people[role.index]);
+      // 맡기기: the box is empty; the previous auction's envelopes are not shown.
+      const look = scene === 1 ? bidLook({ ...person, bid: null }, s, facts) : bidLook(person, s, facts);
+      // The deposit sits with the envelope while the box holds it; once returned it is next to the person.
+      const held = scene !== 1 && person.bid !== null && (shot.money.refunds[role.index] ?? 0n) === 0n && s.phase !== "finalized";
+      const deposit = held && person.bid ? eth(person.bid.deposit) : "";
+      part.show(JSON.stringify([s.auctionId?.toString(), scene, look, deposit]), () => [
+        el("span", { class: `slot-name avatar-${role.index}` }, role.name),
+        el("div", { class: look.leader ? "env-wrap leader" : "env-wrap" }, look.leader ? crownIcon() : null, envelopeArt(look.art, look.value)),
+        look.badge && look.badge[0] !== "sealed" ? el("span", { class: `badge look-${look.badge[0]}` }, look.badge[1]) : null,
+        deposit ? el("span", { class: "slot-deposit", title: "보증금: 누구나 볼 수 있습니다" }, coinIcon(), deposit) : null,
       ]);
-      return;
     }
-    const auctionContract = this.p.chain.deployment.blindAuction;
-    const name = ownerName(nft.owner, auctionContract, s.people);
-    const owner = nft.owner.toLowerCase();
-    const seller = s.people.find((p) => p.role.seller);
-    const at = owner === auctionContract.toLowerCase() ? 1 : seller && owner === seller.address.toLowerCase() ? 0 : 2;
-    const stops = ["판매자", "경매 컨트랙트", at === 2 ? `낙찰자 ${name}` : "낙찰자"];
-    this.item.show(JSON.stringify([nft.contract, nft.tokenId.toString(), nft.owner]), () => [
-      el("h2", {}, "경매 물건"),
-      el("div", { class: "item-art" }, nftArt(nft.tokenId)),
-      el("p", { class: "item-name" }, `NFT 토큰 ${nft.tokenId}번`),
-      el(
-        "ol",
-        { class: "holder" },
-        stops.map((label, i) => el("li", { class: i === at ? "here" : "" }, i === 1 ? lockIcon() : null, label)),
-      ),
-      el("p", { class: "holder-now", title: nft.owner }, "지금 가진 곳: ", el("strong", {}, name)),
+    // Bids from accounts that are not on this screen (sent by script) count in the total while it runs.
+    const known = s.people.reduce((sum, person) => sum + (person.role.seller || !person.bid ? 0n : person.bid.deposit), 0n);
+    const others = scene !== 1 && s.phase !== "finalized" && shot.totalDeposits > known ? shot.totalDeposits - known : 0n;
+    const holding = scene === 1 ? 0n : shot.money.held + others;
+    this.boxMoney.show(holding.toString(), () => [
+      el("span", {}, "맡은 보증금"),
+      el("strong", { class: holding > 0n ? "" : "none" }, coinIcon(), eth(holding)),
     ]);
   }
 
   /**
-   * @param {{ role: import("./demo.js").Role, wallet: Part, look: Part, action: Part, ledger: Part }} card
-   * @param {Stage} s
-   * @param {View} view
+   * A person: what they hold now (the NFT, money that came back, a forfeited deposit), the one thing
+   * they can do in this scene, and 출금 while the contract owes them money.
+   * @param {{ role: Role, box: HTMLElement, avatar: HTMLElement, hold: Part, action: Part, pay: Part }} card
+   * @param {Shot} shot
    */
-  showCard(card, s, view) {
+  showCard(card, shot) {
+    const { s, scene, facts, money } = shot;
     const person = /** @type {Person} */ (s.people[card.role.index]);
-    card.wallet.show(JSON.stringify([person.address, person.balance.toString()]), () => [
-      el("span", { title: person.address }, `지갑 ${formatEthShort(person.balance, 2)}`),
-      el("span", { class: "mono" }, shortAddress(person.address)),
-    ]);
-    this.showLook(card, s, view);
-
-    const { status, action, withdraw } = cardFor(person, s);
-    const auctionId = /** @type {bigint} */ (s.auctionId);
     const index = card.role.index;
-    card.action.show(JSON.stringify([s.auctionId?.toString(), s.phase, action, card.role.seller ? status : ""]), () => {
-      /** @type {Array<Node | string | null>} */
-      const nodes = card.role.seller && status ? [el("p", { class: "status" }, status)] : [];
-      if (!action || action.kind === "withdraw") return nodes; // 출금 is drawn with the ledger below
-      // Already done: the envelope above shows it (sealed, or opened), so a greyed-out button would
-      // only add noise. A button that is off for any other reason still says why (design.md 17번).
-      if (action.kind === "bid" && person.bid) return nodes;
-      if (action.kind === "reveal" && person.bid?.revealed) return nodes;
-      if (action.kind === "bid" && !action.reason) {
-        nodes.push(this.bidForm(index, auctionId, card.role.value, card.role.deposit));
-        return nodes;
+    card.avatar.title = `${person.address} · 지갑 ${formatEthShort(person.balance, 2)}`;
+    const hasNft = shot.nftAt === (card.role.seller ? "seller" : index);
+    const nftId = s.nft ? s.nft.tokenId.toString() : "next";
+
+    /** @type {Array<[string, string]>} what the person holds, as [kind, words] */
+    const things = [];
+    if (card.role.seller) {
+      if (scene === 4 && s.phase === "finalized") {
+        const income = money.price + money.forfeit;
+        if (income > 0n) things.push(["got", `받음 ${eth(income)}`]);
+        if (money.price > 0n && money.forfeit > 0n) things.push(["note", `낙찰가 ${eth(money.price)} + 몰수 ${eth(money.forfeit)}`]);
+      } else if (scene !== 1) things.push(["wait", "물건을 맡겼습니다"]);
+    } else if (scene !== 1 && person.bid) {
+      const back = money.refunds[index] ?? 0n;
+      if (back > 0n) things.push(["got", `돌려받음 ${eth(back)}`]);
+      if (hasNft && s.phase === "finalized" && facts.leader === person.address.toLowerCase()) things.push(["note", `${eth(facts.highestBid)}에 낙찰`]);
+      const look = bidLook(person, s, facts);
+      if (look.badge?.[0] === "forfeited") things.push(["lost", `${look.badge[1]} ${eth(person.bid.deposit)}`]);
+      if (scene === 2 || (scene === 3 && !person.bid.revealed)) {
+        things.push(["secret", person.saved ? `나만 아는 입찰가 ${formatEth(person.saved.value)}` : "봉투를 넣었습니다"]);
       }
-      const run = action.kind === "reveal" ? () => void this.p.reveal(auctionId, index) : () => void this.p.finalize(auctionId, index);
-      nodes.push(actionButton(action.label, action.reason, run, "wide"));
-      return nodes;
+    }
+    card.hold.show(JSON.stringify([scene, hasNft, hasNft ? nftId : "", things]), () => [
+      hasNft ? el("div", { class: "nft" }, nftArt(s.nft && scene !== 1 ? s.nft.tokenId : 0, "NFT")) : null,
+      ...things.map(([kind, words]) =>
+        kind === "secret"
+          ? el("p", { class: "secret-note", title: "입찰가와 secret은 이 브라우저에만 저장됩니다" }, lockIcon(), words)
+          : kind === "note"
+            ? el("p", { class: "muted small" }, words)
+            : tile(kind, kind === "got" ? coinIcon() : null, words),
+      ),
+    ]);
+
+    // The one thing this person does in this scene. 결과 확정 is the button of the scene, not of a card.
+    const { action, withdraw } = cardFor(person, s);
+    const auctionId = /** @type {bigint} */ (s.auctionId);
+    const act = scene === 1 || !action || action.kind === "withdraw" || action.kind === "finalize" ? null : action;
+    const hint = scene === 3 && act?.kind === "reveal" && !act.reason && card.role.index === FINALIZER ? "예시에서는 열지 않습니다" : "";
+    card.action.show(JSON.stringify([s.auctionId?.toString(), scene, act, person.bid !== null, person.bid?.revealed, hint]), () => {
+      if (!act) return [];
+      // Already done: the envelope in the box shows it, a greyed-out button would only add noise.
+      if (act.kind === "bid" && person.bid) return [];
+      if (act.kind === "reveal" && person.bid?.revealed) return [];
+      // No envelope in the box: nothing to open, and nothing to explain.
+      if (act.kind === "reveal" && !person.bid) return [];
+      if (act.kind === "bid" && !act.reason) return [this.bidForm(index, auctionId, card.role.value, card.role.deposit)];
+      if (act.kind === "bid") return [el("p", { class: "why" }, act.reason)];
+      return [actionButton("봉투 열기", act.reason, () => void this.p.reveal(auctionId, index), "wide"), hint ? el("p", { class: "why" }, hint) : null];
     });
 
-    // 받을 돈 (the ledger) with 출금 next to it whenever there is money: the contract pays out at any
-    // time (design.md 6번). A part of its own, so it changing never redraws the bid form being typed in.
+    // 출금 whenever the contract owes this person money: it pays out at any time (design.md 6번), also
+    // money left from an earlier auction. A part of its own, so it never redraws the bid form.
     const pay = action?.kind === "withdraw" ? action : withdraw;
-    card.ledger.show(JSON.stringify([person.pending.toString(), pay]), () => [
-      el(
-        "div",
-        { class: person.pending > 0n ? "ledger has" : "ledger" },
-        el("span", {}, "받을 돈 (장부)"),
-        el("strong", {}, coinIcon(), formatEth(person.pending.toString())),
-      ),
-      pay ? actionButton(pay.label, pay.reason, () => void this.p.withdraw(index), "wide pay", true) : null,
-    ]);
+    const owed = person.pending;
+    card.pay.show(JSON.stringify([owed.toString(), pay?.reason ?? null]), () =>
+      owed > 0n && pay ? [actionButton(`출금 ${eth(owed)}`, pay.reason, () => void this.p.withdraw(index), "wide pay")] : [],
+    );
   }
 
   /**
-   * The envelope of a bidder card. Drawn again after the API answered, which knows the outcome.
-   * @param {{ role: import("./demo.js").Role, look: Part }} card
-   * @param {Stage} s
-   * @param {View} view
-   */
-  showLook(card, s, view) {
-    if (card.role.seller) return;
-    const person = /** @type {Person} */ (s.people[card.role.index]);
-    const look = bidLook(person, s, factsOf(view));
-    const deposit = person.bid ? formatEth(person.bid.deposit.toString()) : "";
-    const secret = look.art === "sealed" && person.saved ? formatEth(person.saved.value) : "";
-    card.look.show(JSON.stringify([s.auctionId?.toString(), look, deposit, secret]), () => [
-      el("div", { class: look.leader ? "env-wrap leader" : "env-wrap" }, look.leader ? crownIcon() : null, envelopeArt(look.art, look.value)),
-      look.badge ? el("span", { class: `badge look-${look.badge[0]}` }, look.badge[1]) : el("span", { class: "badge look-none" }, "아직 입찰 전"),
-      deposit ? el("p", { class: "deposit" }, eyeIcon(), `보증금 ${deposit}`) : null,
-      secret ? el("p", { class: "secret-note", title: "입찰가와 secret은 이 브라우저에만 저장됩니다" }, lockIcon(), `나만 아는 입찰가 ${secret}`) : null,
-    ]);
-  }
-
-  /**
-   * Bid form prefilled with the design.md 7번 example; the values can be changed.
+   * The envelope a bidder is about to put in: the bid (secret) and the deposit (public), prefilled
+   * with the design.md 7번 example. The values can be changed.
    * @param {number} index
    * @param {bigint} auctionId
    * @param {string} value
@@ -400,9 +442,9 @@ export class StageScreen {
       el(
         "form",
         { class: "bid-form", autocomplete: "off" },
-        el("label", { class: "secret", title: "해시로 숨겨서 보냅니다. 공개 단계까지 아무도 볼 수 없습니다." }, el("span", {}, lockIcon(), "입찰가 · 비밀"), valueInput),
-        el("label", { title: "입찰과 함께 맡기는 돈입니다. 누구나 볼 수 있습니다." }, el("span", {}, eyeIcon(), "보증금 · 공개"), depositInput),
-        el("button", { type: "submit", class: "wide" }, "입찰"),
+        el("label", { class: "secret", title: "해시로 숨겨서 보냅니다. 공개 단계까지 아무도 볼 수 없습니다." }, el("span", {}, lockIcon(), "입찰가"), valueInput),
+        el("label", { title: "입찰과 함께 맡기는 돈입니다. 누구나 볼 수 있습니다." }, el("span", {}, eyeIcon(), "보증금"), depositInput),
+        el("button", { type: "submit", class: "wide" }, "봉투 넣기"),
       )
     );
     form.addEventListener("submit", (event) => {
@@ -410,50 +452,6 @@ export class StageScreen {
       void this.p.bid(auctionId, valueInput.value, depositInput.value, index);
     });
     return form;
-  }
-
-  /**
-   * One bar for all deposits of this auction: where each piece is now (design.md 7번). At the end the
-   * pieces add up to the total, which is the point of the example: nothing is left over or missing.
-   * @param {Stage} s
-   * @param {View} view
-   */
-  showMoney(s, view) {
-    const pieces = s.people.flatMap((person) =>
-      person.role.seller ? [] : depositFate(person, s, factsOf(view)).map((f) => ({ ...f, name: person.role.name })),
-    );
-    const shown = pieces.filter((x) => x.amount > 0n);
-    const known = shown.reduce((sum, x) => sum + x.amount, 0n);
-    // Bids from accounts that are not on this screen (sent by script) are one grey piece.
-    if (view.totalDeposits > known) shown.push({ kind: "held", amount: view.totalDeposits - known, name: "그 외" });
-    const total = shown.reduce((sum, x) => sum + x.amount, 0n);
-    this.money.box.hidden = total === 0n;
-    const toSeller = shown.filter((x) => x.kind === "price" || x.kind === "forfeit").reduce((sum, x) => sum + x.amount, 0n);
-    const refunded = shown.filter((x) => x.kind === "refund").reduce((sum, x) => sum + x.amount, 0n);
-    const kinds = /** @type {Array<keyof typeof FATE_LABEL>} */ (["held", "refund", "price", "forfeit"]).filter((k) => shown.some((x) => x.kind === k));
-    this.money.show(JSON.stringify([s.phase, shown.map((x) => [x.name, x.kind, x.amount.toString()])]), () => [
-      el("h2", {}, "보증금은 어디로 가나 ", el("span", { class: "muted" }, `합계 ${formatEth(total.toString())}`)),
-      el(
-        "div",
-        { class: "bar" },
-        shown.map((x) =>
-          el(
-            "span",
-            { class: `seg seg-${x.kind}`, style: `flex-grow:${Number(x.amount / 10n ** 14n)}`, title: `${x.name}: ${FATE_LABEL[x.kind]} ${formatEth(x.amount.toString())}` },
-            el("b", {}, x.name),
-            ` ${ethNumber(x.amount)}`,
-          ),
-        ),
-      ),
-      el(
-        "p",
-        { class: "legend" },
-        kinds.map((k) => el("span", {}, el("i", { class: `seg-${k}` }), FATE_LABEL[k])),
-        s.phase === "finalized"
-          ? el("strong", {}, `판매자 ${formatEth(toSeller.toString())} + 반환 ${formatEth(refunded.toString())} = ${formatEth(total.toString())}`)
-          : null,
-      ),
-    ]);
   }
 
   /** Saved bids of this browser: export and import (design.md 17번), folded away until needed. */
@@ -472,46 +470,8 @@ export class StageScreen {
           actionButton("가져오기", "", () => input.click(), "small"),
           input,
         ),
-        el("p", { class: "muted small" }, "입찰가와 secret은 이 브라우저에만 있습니다. 지우면 공개할 수 없어 보증금이 몰수됩니다. 카드 5장은 로컬 테스트 노드의 계정 0~4번입니다."),
+        el("p", { class: "muted small" }, "입찰가와 secret은 이 브라우저에만 있습니다. 지우면 공개할 수 없어 보증금이 몰수됩니다. 다섯 사람은 로컬 테스트 노드의 계정 0~4번입니다."),
       ];
     });
-  }
-
-  /**
-   * The path a record takes to this table, then the bids and the result as the API has them.
-   * @param {Stage} s
-   * @param {View} view
-   * @param {AsOf} asOf
-   */
-  showRecord(s, view, asOf) {
-    this.recordPanel.hidden = s.auctionId === null;
-    if (s.auctionId === null) return;
-    const path = ["컨트랙트 (원본)", "Indexer", "DB (사본)", "API", "이 표"];
-    const pipe = () =>
-      el(
-        "ol",
-        { class: "pipe", title: "아래 표는 블록체인을 직접 읽지 않고, Indexer가 DB에 모은 기록을 API로 받아 옵니다" },
-        path.flatMap((label, i) => [i > 0 ? el("li", { class: "pipe-arrow" }, arrowIcon()) : null, el("li", {}, label)]),
-        el("li", { class: "pipe-block" }, `블록 #${asOf.blockNumber}까지 반영`),
-      );
-    const api = view.api;
-    if (!api) {
-      this.record.show(`missing:${s.auctionId}:${asOf.blockNumber}`, () => [
-        el("h2", {}, "모인 기록"),
-        pipe(),
-        el("p", { class: "muted" }, "Indexer가 아직 이 경매를 읽지 않았습니다. 몇 초 뒤에 나옵니다."),
-      ]);
-      this.result.show(`missing:${s.auctionId}`, () => []);
-      return;
-    }
-    // The API lists bids by address; here the demo accounts come first, in the order of the cards.
-    const order = (/** @type {string} */ bidder) => {
-      const i = s.people.findIndex((person) => person.address.toLowerCase() === bidder);
-      return i < 0 ? s.people.length : i;
-    };
-    const a = { ...api.auction, bids: [...api.auction.bids].sort((x, y) => order(x.bidder) - order(y.bidder)) };
-    const key = JSON.stringify([a.auctionId, api.asOf.blockNumber]);
-    this.record.show(key, () => [el("h2", {}, `모인 기록 `, el("span", { class: "muted" }, `입찰 ${a.bids.length}건`)), pipe(), bidsTable(a, view.names)]);
-    this.result.show(key, () => [resultBlock(a, view.names)]);
   }
 }
