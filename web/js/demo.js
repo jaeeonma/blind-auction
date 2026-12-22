@@ -241,6 +241,92 @@ function phaseCard(p, s) {
 }
 
 /**
+ * What the drawings need to know about the auction besides the Stage.
+ * @typedef {{
+ *   leader: string,
+ *   highestBid: bigint,
+ *   apiBids: Array<{ bidder: string, value: string | null, result: string }> | null,
+ * }} AuctionFacts
+ *   leader: lowercase address of the highest valid bid so far (getAuction.highestBidder), "" when none
+ *   apiBids: the bids as the API has them, null while the Indexer has not read this auction
+ */
+
+/**
+ * The big line of the top bar and the dots next to it. guide() keeps the full sentence.
+ * @param {Stage} s
+ * @returns {{ title: string, done: number, total: number }} done/total: e.g. 2 of 4 bidders have bid
+ */
+export function headline(s) {
+  const bidders = s.people.filter((p) => !p.role.seller);
+  const bids = bidders.filter((p) => p.bid).length;
+  const revealed = bidders.filter((p) => p.bid?.revealed).length;
+  switch (s.phase) {
+    case "none":
+      return { title: "경매가 아직 없습니다", done: 0, total: 0 };
+    case "bidding":
+      return { title: "봉투를 낼 차례입니다", done: bids, total: bidders.length };
+    case "revealing":
+      return { title: "봉투를 열 차례입니다", done: revealed, total: bids };
+    case "awaiting_finalize":
+      return { title: "마감됐습니다. 누구나 종료할 수 있습니다", done: 0, total: 0 };
+    default:
+      return { title: "경매가 끝났습니다. 받을 돈을 출금하세요", done: 0, total: 0 };
+  }
+}
+
+/**
+ * How a bidder's envelope looks now and the short outcome under it (design.md 17번 B).
+ *   empty: no bid · sealed: bid placed, value hidden · open: revealed, the value is on the paper ·
+ *   void: never opened and the auction is over (deposit forfeited)
+ * @param {Person} person
+ * @param {Stage} s
+ * @param {AuctionFacts} facts
+ * @returns {{ art: "empty" | "sealed" | "open" | "void", value: string, badge: [string, string] | null, leader: boolean }}
+ *   badge: [code for the colour, words]
+ */
+export function bidLook(person, s, facts) {
+  const bid = person.bid;
+  if (!bid) return { art: "empty", value: "", badge: null, leader: false };
+  if (!bid.revealed) {
+    if (s.phase === "finalized") return { art: "void", value: "", badge: ["forfeited", "미공개 · 몰수"], leader: false };
+    if (s.phase === "awaiting_finalize") return { art: "sealed", value: "", badge: ["forfeited", "미공개 · 몰수 예정"], leader: false };
+    return { art: "sealed", value: "", badge: ["sealed", "입찰가 비공개"], leader: false };
+  }
+  const address = person.address.toLowerCase();
+  const apiBid = facts.apiBids?.find((b) => b.bidder === address) ?? null;
+  // The revealed value: the API has it once the Indexer read the reveal; before that, this browser's copy.
+  const valueWei = apiBid?.value ?? person.saved?.value ?? null;
+  const value = valueWei === null ? "공개" : formatEth(valueWei);
+  if (facts.leader === address) {
+    return { art: "open", value, badge: s.phase === "finalized" ? ["won", "낙찰"] : ["lead", "현재 최고가"], leader: true };
+  }
+  // Invalid = deposit below the bid (design.md 4번). Before the API knows, the same rule on the value.
+  const invalid = apiBid ? apiBid.result === "invalid" : valueWei !== null && BigInt(valueWei) > bid.deposit;
+  return { art: "open", value, badge: invalid ? ["invalid", "무효 · 전액 반환"] : ["lost", "패찰 · 전액 반환"], leader: false };
+}
+
+/**
+ * Where a bidder's deposit is now, as pieces of the bar under the cards (design.md 7번):
+ * held by the contract, returned to the bidder, paid to the seller as the price, or forfeited.
+ * @param {Person} person
+ * @param {Stage} s
+ * @param {AuctionFacts} facts
+ * @returns {Array<{ kind: "held" | "refund" | "price" | "forfeit", amount: bigint }>}
+ */
+export function depositFate(person, s, facts) {
+  const bid = person.bid;
+  if (!bid) return [];
+  const done = s.phase === "finalized";
+  if (!bid.revealed) return [{ kind: done ? "forfeit" : "held", amount: bid.deposit }];
+  if (facts.leader !== person.address.toLowerCase()) return [{ kind: "refund", amount: bid.deposit }];
+  if (!done) return [{ kind: "held", amount: bid.deposit }];
+  return [
+    { kind: /** @type {const} */ ("price"), amount: facts.highestBid },
+    { kind: /** @type {const} */ ("refund"), amount: bid.deposit - facts.highestBid },
+  ];
+}
+
+/**
  * "새 경매 시작": the seller puts up a test NFT it already owns, or mints one first, then creates the
  * auction (approve included, createAuction in actions.js). Pressing again after a failure does not
  * pile up NFTs: the unused one is taken.
