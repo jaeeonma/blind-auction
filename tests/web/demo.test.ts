@@ -10,6 +10,8 @@ import {
   depositFate,
   guide,
   headline,
+  sceneOf,
+  settlement,
   loadStage,
   ownerName,
   startAuction,
@@ -315,43 +317,52 @@ describe("web: 경매 진행 화면의 그림 (pure)", () => {
   const D = () => person(4, { bid: bidOf("3"), saved: savedBid("1") });
   const bWins = facts({ leader: B(true).address, highestBid: eth("4") });
 
-  it("headline: a short title per phase, with how many have bid or revealed", () => {
-    expect(headline(stage("none"))).toEqual({ title: "경매가 아직 없습니다", done: 0, total: 0 });
+  it("scenes: four, in the order things happen; 종료 대기 and 종료 are one scene", () => {
+    expect(["none", "bidding", "revealing", "awaiting_finalize", "finalized"].map((phase) => sceneOf(stage(phase)))).toEqual([1, 2, 3, 4, 4]);
+    // "다음 경매" on a finished auction shows 맡기기 again; it never hides an auction that is still running.
+    expect(sceneOf(stage("finalized"), true)).toBe(1);
+    for (const phase of ["bidding", "revealing", "awaiting_finalize"]) expect(sceneOf(stage(phase), true)).not.toBe(1);
+  });
+
+  it("headline: one line per scene, with how many have bid or revealed", () => {
+    expect(headline(stage("none"))).toEqual({ title: "판매자가 물건을 경매함에 맡깁니다", done: 0, total: 0 });
+    expect(headline(stage("finalized"), true).title).toBe(headline(stage("none")).title);
     const twoBids = stage("bidding", [person(0), A(false), B(false), person(3), person(4)]);
     expect(headline(twoBids)).toMatchObject({ done: 2, total: 4 });
     // While revealing the dots count the bids that exist, not all four cards.
     const oneRevealed = stage("revealing", [person(0), A(true), B(false), person(3), person(4)]);
     expect(headline(oneRevealed)).toMatchObject({ done: 1, total: 2 });
     expect(headline(stage("awaiting_finalize")).total).toBe(0);
-    expect(headline(stage("finalized")).title).toContain("출금");
+    expect(headline(stage("awaiting_finalize")).title).toContain("확정");
+    expect(headline(stage("finalized")).title).toBe("물건과 돈을 나눴습니다");
   });
 
   it("envelope: empty before the bid, sealed while hidden, never showing the value", () => {
     expect(bidLook(person(1), stage("bidding"), facts())).toEqual({ art: "empty", value: "", badge: null, leader: false });
     // The browser knows its own value (saved), but the sealed envelope does not show it.
     for (const phase of ["bidding", "revealing"]) {
-      expect(bidLook(A(false), stage(phase), facts())).toEqual({ art: "sealed", value: "", badge: ["sealed", "입찰가 비공개"], leader: false });
+      expect(bidLook(A(false), stage(phase), facts())).toEqual({ art: "sealed", value: "", badge: ["sealed", "비공개"], leader: false });
     }
   });
 
   it("envelope: opened with the value; highest so far, lost and invalid are told apart", () => {
     const s = stage("revealing");
-    expect(bidLook(B(true), s, bWins)).toEqual({ art: "open", value: "4 ETH", badge: ["lead", "현재 최고가"], leader: true });
-    expect(bidLook(A(true), s, bWins)).toMatchObject({ art: "open", value: "3 ETH", badge: ["lost", "패찰 · 전액 반환"] });
+    expect(bidLook(B(true), s, bWins)).toEqual({ art: "open", value: "4 ETH", badge: ["lead", "최고가"], leader: true });
+    expect(bidLook(A(true), s, bWins)).toMatchObject({ art: "open", value: "3 ETH", badge: ["lost", "패찰"] });
     // Before the Indexer has read the reveal: deposit 2 < value 3 is invalid by the same rule (design.md 4번).
-    expect(bidLook(C(true), s, bWins).badge).toEqual(["invalid", "무효 · 전액 반환"]);
+    expect(bidLook(C(true), s, bWins).badge).toEqual(["invalid", "무효"]);
     // Once the API has it, its result and value are used, also when this browser has no saved copy.
     const apiBids = [{ bidder: C(true).address, value: eth("3").toString(), result: "invalid" }];
     const noCopy = person(3, { bid: bidOf("2", true) });
-    expect(bidLook(noCopy, s, { ...bWins, apiBids })).toMatchObject({ value: "3 ETH", badge: ["invalid", "무효 · 전액 반환"] });
-    expect(bidLook(noCopy, s, bWins)).toMatchObject({ art: "open", value: "공개", badge: ["lost", "패찰 · 전액 반환"] });
+    expect(bidLook(noCopy, s, { ...bWins, apiBids })).toMatchObject({ value: "3 ETH", badge: ["invalid", "무효"] });
+    expect(bidLook(noCopy, s, bWins)).toMatchObject({ art: "open", value: "공개", badge: ["lost", "패찰"] });
     // After finalize the leader is the winner.
     expect(bidLook(B(true), stage("finalized"), bWins).badge).toEqual(["won", "낙찰"]);
   });
 
   it("envelope: a bid that was not revealed is forfeited once the reveal phase is over", () => {
-    expect(bidLook(D(), stage("awaiting_finalize"), bWins)).toMatchObject({ art: "sealed", badge: ["forfeited", "미공개 · 몰수 예정"] });
-    expect(bidLook(D(), stage("finalized"), bWins)).toEqual({ art: "void", value: "", badge: ["forfeited", "미공개 · 몰수"], leader: false });
+    expect(bidLook(D(), stage("awaiting_finalize"), bWins)).toMatchObject({ art: "sealed", badge: ["forfeited", "몰수 예정"] });
+    expect(bidLook(D(), stage("finalized"), bWins)).toEqual({ art: "void", value: "", badge: ["forfeited", "몰수"], leader: false });
   });
 
   it("deposit bar: every deposit is held, returned, paid as the price or forfeited, and the pieces add up (design.md 7번)", () => {
@@ -379,6 +390,26 @@ describe("web: 경매 진행 화면의 그림 (pure)", () => {
     expect(sum(end, "refund")).toBe(eth("7"));
     expect(sum(end, "held")).toBe(0n);
     expect(end.reduce((t, x) => t + x.amount, 0n)).toBe(eth("14"));
+
+    // The same pieces summed for the scene: what is in the box, with each bidder, and with the seller.
+    expect(settlement(stage("bidding", [person(0), A(false), B(false), C(false), D()]), facts())).toEqual({
+      held: eth("14"),
+      price: 0n,
+      forfeit: 0n,
+      refunds: {},
+    });
+    expect(settlement(stage("revealing", [person(0), A(true), B(true), C(true), D()]), bWins)).toEqual({
+      held: eth("7"),
+      price: 0n,
+      forfeit: 0n,
+      refunds: { 1: eth("5"), 3: eth("2") },
+    });
+    expect(settlement(stage("finalized", [person(0), A(true), B(true), C(true), D()]), bWins)).toEqual({
+      held: 0n,
+      price: eth("4"),
+      forfeit: eth("3"),
+      refunds: { 1: eth("5"), 2: 0n, 3: eth("2") },
+    });
 
     // A winner who deposited more than the bid gets the rest back (보증금 − 낙찰가).
     const rich = person(2, { bid: bidOf("6", true) });
